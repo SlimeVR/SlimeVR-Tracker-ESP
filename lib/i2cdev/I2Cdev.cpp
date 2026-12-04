@@ -103,9 +103,9 @@ I2Cdev::I2Cdev() {
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Status of read operation (true = success)
  */
-int8_t I2Cdev::readBit(uint8_t devAddr, uint8_t regAddr, uint8_t bitNum, uint8_t *data, uint16_t timeout, void *wireObj) {
+int16_t I2Cdev::readBit(uint8_t devAddr, uint8_t regAddr, uint8_t bitNum, uint8_t *data, uint16_t timeout, void *wireObj) {
     uint8_t b;
-    uint8_t count = readByte(devAddr, regAddr, &b, timeout, wireObj);
+    int16_t count = readByte(devAddr, regAddr, &b, timeout, wireObj);
     *data = b & (1 << bitNum);
     return count;
 }
@@ -118,9 +118,9 @@ int8_t I2Cdev::readBit(uint8_t devAddr, uint8_t regAddr, uint8_t bitNum, uint8_t
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Status of read operation (true = success)
  */
-int8_t I2Cdev::readBitW(uint8_t devAddr, uint8_t regAddr, uint8_t bitNum, uint16_t *data, uint16_t timeout, void *wireObj) {
+int16_t I2Cdev::readBitW(uint8_t devAddr, uint8_t regAddr, uint8_t bitNum, uint16_t *data, uint16_t timeout, void *wireObj) {
     uint16_t b;
-    uint8_t count = readWord(devAddr, regAddr, &b, timeout, wireObj);
+    int16_t count = readWord(devAddr, regAddr, &b, timeout, wireObj);
     *data = b & (1 << bitNum);
     return count;
 }
@@ -134,7 +134,7 @@ int8_t I2Cdev::readBitW(uint8_t devAddr, uint8_t regAddr, uint8_t bitNum, uint16
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Status of read operation (true = success)
  */
-int8_t I2Cdev::readBits(uint8_t devAddr, uint8_t regAddr, uint8_t bitStart, uint8_t length, uint8_t *data, uint16_t timeout, void *wireObj) {
+uint8_t I2Cdev::readBits(uint8_t devAddr, uint8_t regAddr, uint8_t bitStart, uint8_t length, uint8_t *data, uint16_t timeout, void *wireObj) {
     // 01101001 read byte
     // 76543210 bit numbers
     //    xxx   args: bitStart=4, length=3
@@ -183,7 +183,7 @@ int8_t I2Cdev::readBitsW(uint8_t devAddr, uint8_t regAddr, uint8_t bitStart, uin
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Status of read operation (true = success)
  */
-int8_t I2Cdev::readByte(uint8_t devAddr, uint8_t regAddr, uint8_t *data, uint16_t timeout, void *wireObj) {
+int16_t I2Cdev::readByte(uint8_t devAddr, uint8_t regAddr, uint8_t *data, uint16_t timeout, void *wireObj) {
     return readBytes(devAddr, regAddr, 1, data, timeout, wireObj);
 }
 
@@ -194,7 +194,7 @@ int8_t I2Cdev::readByte(uint8_t devAddr, uint8_t regAddr, uint8_t *data, uint16_
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Status of read operation (true = success)
  */
-int8_t I2Cdev::readWord(uint8_t devAddr, uint8_t regAddr, uint16_t *data, uint16_t timeout, void *wireObj) {
+int16_t I2Cdev::readWord(uint8_t devAddr, uint8_t regAddr, uint16_t *data, uint16_t timeout, void *wireObj) {
     return readWords(devAddr, regAddr, 1, data, timeout, wireObj);
 }
 
@@ -206,7 +206,7 @@ int8_t I2Cdev::readWord(uint8_t devAddr, uint8_t regAddr, uint16_t *data, uint16
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Number of bytes read (-1 indicates failure)
  */
-int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8_t *data, uint16_t timeout, void *wireObj) {
+int16_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8_t *data, uint16_t timeout, void *wireObj) {
     #ifdef I2CDEV_SERIAL_DEBUG
         Serial.print("I2C (0x");
         Serial.print(devAddr, HEX);
@@ -217,7 +217,7 @@ int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8
         Serial.print("...");
     #endif
 
-    int8_t count = 0;
+    int16_t count = 0;
     uint32_t t1 = millis();
 
     #if (I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE || I2CDEV_IMPLEMENTATION == I2CDEV_BUILTIN_SBWIRE || I2CDEV_IMPLEMENTATION == I2CDEV_TEENSY_3X_WIRE)
@@ -258,14 +258,14 @@ int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8
                 useWire->endTransmission();
                 useWire->beginTransmission(devAddr);
                 useWire->requestFrom((uint8_t)devAddr, (uint8_t)min((int)length - k, I2CDEVLIB_WIRE_BUFFER_LENGTH));
-        
+
                 for (; useWire->available() && (timeout == 0 || millis() - t1 < timeout); count++) {
                     data[count] = useWire->read();
                     #ifdef I2CDEV_SERIAL_DEBUG
                         Serial.print(data[count], HEX);
                         if (count + 1 < length) Serial.print(" ");
                     #endif
-                }        
+                }
             }
         #elif (ARDUINO > 100)
             // Arduino v1.0.1+, Wire library
@@ -279,7 +279,7 @@ int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8
                 useWire->write(regAddr);
                 useWire->endTransmission(false);
                 useWire->requestFrom((uint8_t)devAddr, (uint8_t)min((int)length - k, I2CDEVLIB_WIRE_BUFFER_LENGTH));
-        
+
                 for (; useWire->available() && (timeout == 0 || millis() - t1 < timeout); count++) {
                     data[count] = useWire->read();
                     #ifdef I2CDEV_SERIAL_DEBUG
@@ -323,7 +323,7 @@ int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8
  * @param timeout Optional read timeout in milliseconds (0 to disable, leave off to use default class value in I2Cdev::readTimeout)
  * @return Number of words read (-1 indicates failure)
  */
-int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint16_t *data, uint16_t timeout, void *wireObj) {
+int16_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint16_t *data, uint16_t timeout, void *wireObj) {
     #ifdef I2CDEV_SERIAL_DEBUG
         Serial.print("I2C (0x");
         Serial.print(devAddr, HEX);
@@ -334,7 +334,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
         Serial.print("...");
     #endif
 
-    int8_t count = 0;
+    int16_t count = 0;
     uint32_t t1 = millis();
 
 #if I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE || I2CDEV_IMPLEMENTATION == I2CDEV_BUILTIN_SBWIRE || I2CDEV_IMPLEMENTATION == I2CDEV_TEENSY_3X_WIRE
@@ -353,7 +353,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
                 useWire->endTransmission();
                 useWire->beginTransmission(devAddr);
                 useWire->requestFrom(devAddr, (uint8_t)(length * 2)); // length=words, this wants bytes
-    
+
                 bool msb = true; // starts with MSB, then LSB
                 for (; useWire->available() && count < length && (timeout == 0 || millis() - t1 < timeout);) {
                     if (msb) {
@@ -374,7 +374,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
         #elif (ARDUINO == 100)
             // Arduino v1.0.0, Wire library
             // Adds standardized write() and read() stream methods instead of send() and receive()
-    
+
             // I2C/TWI subsystem uses internal buffer that breaks with large data requests
             // so if user requests more than I2CDEVLIB_WIRE_BUFFER_LENGTH bytes, we have to do it in
             // smaller chunks instead of all at once
@@ -384,7 +384,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
                 useWire->endTransmission();
                 useWire->beginTransmission(devAddr);
                 useWire->requestFrom(devAddr, (uint8_t)(length * 2)); // length=words, this wants bytes
-    
+
                 bool msb = true; // starts with MSB, then LSB
                 for (; useWire->available() && count < length && (timeout == 0 || millis() - t1 < timeout);) {
                     if (msb) {
@@ -400,7 +400,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
                         count++;
                     }
                     msb = !msb;
-                }        
+                }
             }
         #elif (ARDUINO > 100)
             // Arduino v1.0.1+, Wire library
@@ -414,7 +414,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
                 useWire->write(regAddr);
                 useWire->endTransmission(false);
                 useWire->requestFrom(devAddr, (uint8_t)(length * 2)); // length=words, this wants bytes
-        
+
                 bool msb = true; // starts with MSB, then LSB
                 for (; useWire->available() && count < length && (timeout == 0 || millis() - t1 < timeout);) {
                     if (msb) {
@@ -430,7 +430,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
                         count++;
                     }
                     msb = !msb;
-                }        
+                }
             }
         #endif
 
@@ -458,7 +458,7 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
         Serial.print(count, DEC);
         Serial.println(" read).");
     #endif
-    
+
     return count;
 }
 
@@ -671,7 +671,7 @@ bool I2Cdev::writeWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint16
         Fastwire::beginTransmission(devAddr);
         Fastwire::write(regAddr);
     #endif
-    for (uint8_t i = 0; i < length; i++) { 
+    for (uint8_t i = 0; i < length; i++) {
         #ifdef I2CDEV_SERIAL_DEBUG
             Serial.print(data[i], HEX);
             if (i + 1 < length) Serial.print(" ");
@@ -915,50 +915,50 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
 
     /*
     call this version 1.0
-    
+
     Offhand, the only funky part that I can think of is in nbrequestFrom, where the buffer
     length and index are set *before* the data is actually read. The problem is that these
     are variables local to the TwoWire object, and by the time we actually have read the
-    data, and know what the length actually is, we have no simple access to the object's 
+    data, and know what the length actually is, we have no simple access to the object's
     variables. The actual bytes read *is* given to the callback function, though.
-    
+
     The ISR code for a slave receiver is commented out. I don't have that setup, and can't
     verify it at this time. Save it for 2.0!
-    
-    The handling of the read and write processes here is much like in the demo sketch code: 
+
+    The handling of the read and write processes here is much like in the demo sketch code:
     the process is broken down into sequential functions, where each registers the next as a
     callback, essentially.
-    
-    For example, for the Read process, twi_read00 just returns if TWI is not yet in a 
+
+    For example, for the Read process, twi_read00 just returns if TWI is not yet in a
     ready state. When there's another interrupt, and the interface *is* ready, then it
     sets up the read, starts it, and registers twi_read01 as the function to call after
     the *next* interrupt. twi_read01, then, just returns if the interface is still in a
     "reading" state. When the reading is done, it copies the information to the buffer,
-    cleans up, and calls the user-requested callback function with the actual number of 
+    cleans up, and calls the user-requested callback function with the actual number of
     bytes read.
-    
+
     The writing is similar.
-    
+
     Questions, comments and problems can go to Gene@Telobot.com.
-    
+
     Thumbs Up!
     Gene Knight
-    
+
     */
-    
+
     uint8_t TwoWire::rxBuffer[NBWIRE_BUFFER_LENGTH];
     uint8_t TwoWire::rxBufferIndex = 0;
     uint8_t TwoWire::rxBufferLength = 0;
-    
+
     uint8_t TwoWire::txAddress = 0;
     uint8_t TwoWire::txBuffer[NBWIRE_BUFFER_LENGTH];
     uint8_t TwoWire::txBufferIndex = 0;
     uint8_t TwoWire::txBufferLength = 0;
-    
+
     //uint8_t TwoWire::transmitting = 0;
     void (*TwoWire::user_onRequest)(void);
     void (*TwoWire::user_onReceive)(int);
-    
+
     static volatile uint8_t twi_transmitting;
     static volatile uint8_t twi_state;
     static uint8_t twi_slarw;
@@ -973,7 +973,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
     static volatile uint8_t twi_Done;
     void (*twi_cbendTransmissionDone)(int);
     void (*twi_cbreadFromDone)(int);
-    
+
     void twi_init() {
         // initialize state
         twi_state = TWI_READY;
@@ -1004,7 +1004,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         TWSTA - TWI Start Condition
         */
     }
-    
+
     typedef struct {
         uint8_t address;
         uint8_t* data;
@@ -1025,13 +1025,13 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         twi_Return_Value = bRetVal;
         fNextInterruptFunction = 0;
     }
-    
+
     uint8_t twii_WaitForDone(uint16_t timeout) {
         uint32_t endMillis = millis() + timeout;
         while (!twi_Done && (timeout == 0 || millis() < endMillis)) continue;
         return twi_Return_Value;
     }
-    
+
     void twii_SetState(uint8_t ucState) {
         twi_state = ucState;
     }
@@ -1081,8 +1081,8 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         if (twi_cbendTransmissionDone) return twi_cbendTransmissionDone(twi_Return_Value);
         return;
     }
-    
-    
+
+
     void twi_write00() {
         if (TWI_READY != twi_state) return; // blocking test
         if (TWI_BUFFER_LENGTH < ptwv -> length) {
@@ -1099,7 +1099,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         fNextInterruptFunction = twi_write01; // next routine
         return twi_write01();
     }
-    
+
     void twi_writeTo(uint8_t address, uint8_t* data, uint8_t length, uint8_t wait) {
         uint8_t i;
         ptwv = (twi_Write_Vars *)malloc(sizeof(twi_Write_Vars));
@@ -1119,7 +1119,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         if (twi_cbreadFromDone) return twi_cbreadFromDone(twi_Return_Value);
         return;
     }
-    
+
     void twi_read00() {
         if (TWI_READY != twi_state) return; // blocking test
         if (TWI_BUFFER_LENGTH < ptwv -> length) twi_Finish(0); // error return
@@ -1152,17 +1152,17 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
             TWCR = (1 << TWEN) | (1 << TWIE) | (1 << TWINT);
         }
     }
-    
+
     void twi_stop(void) {
         // send stop condition
         TWCR = (1 << TWEN) | (1 << TWIE) | (1 << TWEA) | (1 << TWINT) | (1 << TWSTO);
-    
+
         // wait for stop condition to be exectued on bus
         // TWINT is not set after a stop condition!
         while (TWCR & (1 << TWSTO)) {
             continue;
         }
-    
+
         // update twi state
         twi_state = TWI_READY;
     }
@@ -1170,11 +1170,11 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
     void twi_releaseBus(void) {
         // release bus
         TWCR = (1 << TWEN) | (1 << TWIE) | (1 << TWEA) | (1 << TWINT);
-    
+
         // update twi state
         twi_state = TWI_READY;
     }
-    
+
     SIGNAL(TWI_vect) {
         switch (TW_STATUS) {
             // All Master
@@ -1184,7 +1184,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
                 TWDR = twi_slarw;
                 twi_reply(1);
                 break;
-    
+
             // Master Transmitter
             case TW_MT_SLA_ACK:  // slave receiver acked address
             case TW_MT_DATA_ACK: // slave receiver acked data
@@ -1212,7 +1212,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
                 twi_error = TW_MT_ARB_LOST;
                 twi_releaseBus();
                 break;
-    
+
             // Master Receiver
             case TW_MR_DATA_ACK: // data received, ack sent
                 // put byte into buffer
@@ -1310,7 +1310,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
                     twi_txBufferLength = 1;
                     twi_txBuffer[0] = 0x00;
                 }
-                
+
                 // transmit first byte from buffer, fall through
 
             case TW_ST_DATA_ACK: // byte sent, ack returned
@@ -1348,26 +1348,26 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
     }
 
     TwoWire::TwoWire() { }
-    
+
     void TwoWire::begin(void) {
         rxBufferIndex = 0;
         rxBufferLength = 0;
-    
+
         txBufferIndex = 0;
         txBufferLength = 0;
 
         twi_init();
     }
-    
+
     void TwoWire::beginTransmission(uint8_t address) {
         //beginTransmission((uint8_t)address);
 
         // indicate that we are transmitting
         twi_transmitting = 1;
-        
+
         // set address of targeted slave
         txAddress = address;
-        
+
         // reset tx buffer iterator vars
         txBufferIndex = 0;
         txBufferLength = 0;
@@ -1394,7 +1394,7 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         twi_writeTo(txAddress, txBuffer, txBufferLength, 1);
         return;
     }
-    
+
     void TwoWire::send(uint8_t data) {
         if (twi_transmitting) {
             // in master transmitter mode
@@ -1415,21 +1415,21 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
             //twi_transmit(&data, 1);
         }
     }
-    
+
     uint8_t TwoWire::receive(void) {
         // default to returning null char
         // for people using with char strings
         uint8_t value = 0;
-      
+
         // get each successive byte on each call
         if (rxBufferIndex < rxBufferLength) {
             value = rxBuffer[rxBufferIndex];
             ++rxBufferIndex;
         }
-    
+
         return value;
     }
-    
+
     uint8_t TwoWire::requestFrom(uint8_t address, int quantity, uint16_t timeout) {
         // clamp to buffer length
         if (quantity > NBWIRE_BUFFER_LENGTH) {
@@ -1444,10 +1444,10 @@ uint16_t I2Cdev::readTimeout = I2CDEV_DEFAULT_READ_TIMEOUT;
         // set rx buffer iterator vars
         rxBufferIndex = 0;
         rxBufferLength = read;
-    
+
         return read;
     }
-    
+
     void TwoWire::nbrequestFrom(uint8_t address, int quantity, void (*function)(int)) {
         // clamp to buffer length
         if (quantity > NBWIRE_BUFFER_LENGTH) {
