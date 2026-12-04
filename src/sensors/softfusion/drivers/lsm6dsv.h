@@ -43,7 +43,7 @@ struct LSM6DSV : LSM6DSOutputHandler {
 
 	static constexpr float GyrFreq = 240;
 	static constexpr float AccFreq = 120;
-	static constexpr float MagFreq = 120;
+	static constexpr float MagFreq = 100;
 	static constexpr float TempFreq = 60;
 
 	static constexpr float GyrTs = 1.0 / GyrFreq;

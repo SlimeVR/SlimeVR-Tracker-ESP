@@ -148,11 +148,7 @@ struct LSM6DSOutputHandler {
 				case 0x0e: // Sensor Hub Slave 0
 					if (magPollingEnabled && magDataWidth == MagDataWidth::SixByte) {
 						fifoMagRead = true;
-						uint64_t now = millis();
-						if (now - lastMagPollMillis >= MagTs * 1000) {
-							callbacks.processMagSample(reinterpret_cast<uint8_t*>(entry.xyz), MagTs);
-							lastMagPollMillis = now;
-						}
+						callbacks.processMagSample(reinterpret_cast<uint8_t*>(entry.xyz), MagTs);
 					}
 					break;
 			}
