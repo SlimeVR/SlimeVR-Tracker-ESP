@@ -44,6 +44,7 @@ struct ICM45Base {
 	static constexpr float AccTs = 1.0 / 102.4;
 	static constexpr float TempTs = 1.0 / 409.6;
 
+	static constexpr uint32_t MagPollingHz = 100; // TODO: move this to magdriver.h
 	static constexpr float MagTs = 1.0 / 100;
 
 	static constexpr float GyroSensitivity = 131.072f;
@@ -312,6 +313,14 @@ struct ICM45Base {
 				callbacks.processTempSample(static_cast<int16_t>(entry.temp), TempTs);
 			}
 		}
+		
+		if (magPollingEnabled && millis() - lastMagPollMillis >= MagTs * 1000) {
+			uint8_t magData[9] = {0};
+			readAux(magDataReg, magData, magDataWidth == MagDataWidth::SixByte ? 6 : 9);
+
+			callbacks.processMagSample(magData, 1.0f / MagPollingHz);
+			lastMagPollMillis += MagTs * 1000;
+		}
 
 		return fifo_packets > MaxReadings;
 	}
@@ -376,13 +385,20 @@ struct ICM45Base {
 	}
 
 	uint8_t readAux(uint8_t address) {
+		uint8_t buffer;
+		readAux(address, &buffer, sizeof(buffer));
+		return buffer;
+	}
+
+	void readAux(uint8_t address, uint8_t* buffer, size_t length) {
+		assert(length <= 15);
 		writeBankRegister<typename BaseRegs::I2CMDevProfile0>(address);
 
 		writeBankRegister<typename BaseRegs::I2CMCommand0>(
 			(0b1 << 7)  // Last transaction
 			| (0b0 << 6)  // Channel 0
 			| (0b01 << 4)  // Read with register
-			| (0b0001 << 0)  // Read 1 byte
+			| (length << 0)  // Read "length" bytes
 		);
 		writeBankRegister<typename BaseRegs::I2CMControl>(
 			(0b0 << 6)  // No restarts
@@ -403,17 +419,18 @@ struct ICM45Base {
 			);
 		}
 
-		return readBankRegister<typename BaseRegs::I2CMRdData0>();
+		readBankRegister<typename BaseRegs::I2CMRdData0>(buffer, length);
 	}
 
 	void writeAux(uint8_t address, uint8_t value) {
-		writeBankRegister<typename BaseRegs::I2CMDevProfile0>(address);
-		writeBankRegister<typename BaseRegs::I2CMWrData0>(value);
+		uint8_t writeData[] = {address, value};
+
+		writeBankRegister<typename BaseRegs::I2CMWrData0>(writeData, sizeof(writeData));
 		writeBankRegister<typename BaseRegs::I2CMCommand0>(
 			(0b1 << 7)  // Last transaction
 			| (0b0 << 6)  // Channel 0
-			| (0b01 << 4)  // Read with register
-			| (0b0001 << 0)  // Read 1 byte
+			| (0b00 << 4)  // Write
+			| (0b0010 << 0)  // Write 2 bytes
 		);
 		writeBankRegister<typename BaseRegs::I2CMControl>(
 			(0b0 << 6)  // No restarts
@@ -436,13 +453,19 @@ struct ICM45Base {
 		}
 	}
 
+	bool magPollingEnabled = false;
+	uint8_t magDataReg = 0x00;
+	MagDataWidth magDataWidth;
+	uint64_t lastMagPollMillis = 0;
+
 	void startAuxPolling(uint8_t dataReg, MagDataWidth dataWidth) {
-		// TODO:
+		magPollingEnabled = true;
+		magDataReg = dataReg;
+		magDataWidth = dataWidth;
+		lastMagPollMillis = millis();
 	}
 
-	void stopAuxPolling() {
-		// TODO:
-	}
+	void stopAuxPolling() { magPollingEnabled = false; }
 };
 
 };  // namespace SlimeVR::Sensors::SoftFusion::Drivers
