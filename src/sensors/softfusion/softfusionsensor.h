@@ -293,13 +293,13 @@ public:
 		}
 	}
 
-	sensor_real_t qwxyz[4]{1.0f, 0.0f, 0.0f, 0.0f};
 	Quat getQuaternionQuat() {
+		sensor_real_t const* qwxyz;
 		// use 9D fusion if the mag is toggled on in our device configuration and we have a mag attached.
 		if (magDriver.isMagAttached() && toggles.getToggle(SensorToggles::MagEnabled)) {
-			m_fusion.getQuat9D(qwxyz);
+			qwxyz = m_fusion.getQuat9D();
 		} else {
-			m_fusion.getQuat6D(qwxyz);
+			qwxyz = m_fusion.getQuat6D();
 		}
 
 		return Quat(qwxyz[1], qwxyz[2], qwxyz[3], qwxyz[0]);
