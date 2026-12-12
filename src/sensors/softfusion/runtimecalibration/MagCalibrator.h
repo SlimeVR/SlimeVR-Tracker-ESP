@@ -167,6 +167,18 @@ struct MagCalParams {
   /* clean the bad point cloud by wiping a portion of the point cloud and wipe the bad point */
   /* This often happens when the mag is disturbed by a nearby magnet like a controller or other trackers strap */
   int ForceRemoveMaxRetries = 100;
+  /* How long should we try to solve for a calibration to become the best before giving up and trying again. */
+  /* We will reset the calibration after this long if there is still no best calibration found */
+  bool EnableCandidateCalibrationTimeout = true;
+  int CandidateCalibrationTimeout = 10 * 60 * 1000;
+  float CandidateCalibrationTimeoutThreshold = 0.6f;
+  /* If a candidate has not been promoted for this long, wipe the entire candidate and start fresh. This makes sure */
+  /* that we are able to locate a new candidate if the users magnetic environment has a drastic shift that the */
+  /* calibrators soft corrections are unable to handle. */
+  bool EnableCandidateCalibrationDecay = false;
+  int CandidateCalibrationDecayTime = 1 * 60 * 60 * 1000;
+  int DecayInterval = 8;
+  float CandidateHealthAfterDecay = 0.0f;
 
   /* The minimum amount of health that is required for a candidate to be promoted. Lower values encourages more frequent */
   /* reconvergence during calibration warmup, higher values make the first promotion wait longer. Lower values are recommended. */
@@ -520,6 +532,16 @@ private:
     Best = {};
     Candidate = {};
   }
+  void resetCandidateCalibration(){
+    improvementSamples = 0;
+    for (int i = 0; i < SAMPLES_TOTAL; i++) {
+      points[i] = {};
+    }
+    Candidate = {};
+    hardenStartTime = now;
+    hasHardened = false;
+    hasCompletedHardening = false;
+  }
   inline bool isEmptySlot(int i) const {
     return points[i].x == 0.0f && points[i].y == 0.0f && points[i].z == 0.0f;
   }
@@ -703,6 +725,7 @@ private:
 
   bool hasHardened = false;
   uint64_t hardenedTimestamp = 0;
+  uint64_t hardenStartTime = 0;
   bool isHardened() {
     if (hasHardened) return true;
     // wait to "harden" the calibration
@@ -793,6 +816,9 @@ private:
   float disturbedDuration = 0;
   float totalDisturbedTime = 0;
   long lastHealthyTime = 0;
+  bool hasPromotedCandidateCalibration = false;
+  uint64_t lastCandidateCalibrationTimeout = 0;
+  uint64_t lastCandidatePromotion = 0;
   void provideMagSample(float* sample) {
     // delay to start calibration
     if (!startCalibration) { return; }
@@ -816,6 +842,8 @@ private:
       && betterSoftCal 
       && isHardened() && hasHardenedLongEnough() && !isForceReplacing
     ) {
+      hasPromotedCandidateCalibration = true;
+      lastCandidatePromotion = now;
       logger.debug("[%d] Promoting Candidate Ellipsoid to Best Ellipsoid! Active Health: %0.3f, Candidate Health: %0.3f", now, activeHealth.getHealth(), candidateHealth.getHealth());
       Best = Candidate;
 #if MAGCAL_DEBUG
@@ -891,6 +919,40 @@ private:
       vqfHasBeenHealthy = true;
       if (now % 10000 == 0) logger.debug("[%d] VQF: Mag is healthy :3! Healthy duration: %0.2f, lastMagDisAngle: %0.2f,  Accepted candidate norm: %0.4f, dip: %0.4f", now, vqfState.magUndisturbedT, vqfState.lastMagDisAngle, vqfState.magRefNorm, vqfState.magRefDip);
       healthyDuration = vqfState.magUndisturbedT;
+    }
+
+    // Reset the candidate calibration if we have never promoted after X amount of time
+    if (
+      params.EnableCandidateCalibrationTimeout
+      && !hasPromotedCandidateCalibration 
+      && now - lastCandidateCalibrationTimeout > params.CandidateCalibrationTimeout
+      // && candidateHealth.getHealth() < params.CandidateCalibrationTimeoutThreshold
+    ) {
+      logger.info("[%d] Candidate Calibration Timed Out!!! Resetting...", now);
+      lastCandidateCalibrationTimeout = now;
+      resetCandidateCalibration();
+    }
+    // Reset the calibration if we have not promoted within the last X amount of time.
+    if (
+      params.EnableCandidateCalibrationDecay
+      && now - lastCandidatePromotion > params.CandidateCalibrationDecayTime
+    ) {
+      logger.info("[%d] Candidate Calibration not promoted in a while!!! Decaying some points...", now);
+      lastCandidatePromotion = now; // update to give an offset even though we have not promoted.
+
+      for (int i = 0; i < SAMPLES_TOTAL; i++) {
+        if (i % params.DecayInterval != 0) continue;
+#if MAGCAL_DEBUG
+        float oldSample[3] = {points[i].x, points[i].y, points[i].z};
+#endif
+        points[i] = {};
+#if MAGCAL_DEBUG
+        float newSample[3] = {0.0f, 0.0f, 0.0f};
+        emitSampleAccept(newSample, oldSample, i);
+#endif
+      }
+      candidateHealth.setHealth(params.CandidateHealthAfterDecay);
+      recalculateMinDistance();
     }
 
     // first check if there are any still empty
