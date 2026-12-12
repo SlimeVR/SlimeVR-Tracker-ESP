@@ -101,7 +101,7 @@ struct MagSampleChange {
   float newSample[3];
   float oldSample[3];
   int index;
-  uint64_t timestamp;
+  uint32_t timestamp;
 };
 struct MagCalPoint {
   float x = 0.0f;
@@ -132,19 +132,19 @@ struct MagCalParams {
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
   float MagHealthyThreshold = 0.8f;
   /* How long the mag needs to be in a healthy state before it will be used for fusion */
-  uint64_t MagHealthyDuration = 15 * 1000;
+  uint32_t MagHealthyDuration = 15 * 1000;
 
   // should match value for vqf unhealthy max time, after which corrections are ignored. Disturbances less than this 
   // get corrected out :3
   float MagStatusUnhealthyThreshold = 60.0f;
 
   /* How frequently we should log all of the calibration data for debugging */
-  uint64_t LogDumpFrequency = 15 * 1000;
+  uint32_t LogDumpFrequency = 15 * 1000;
   /* The delay on startup before points will start to be collected */
-  uint64_t StartupCollectionDelay = 1 * 1000;
+  uint32_t StartupCollectionDelay = 1 * 1000;
 
   /* How long until the sphere should be hardened to start rejecting values that deviate */
-  uint64_t StartupHardenDelay = 10 * 60 * 1000;
+  uint32_t StartupHardenDelay = 10 * 60 * 1000;
   /* Number of improvement samples minimum before hardening */
   int StartupHardenImprovementSamples = 125;
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
@@ -154,7 +154,7 @@ struct MagCalParams {
   float StartupHardenRadiusLowerThreshold = 40.0f;
   float StartupHardenRadiusUpperThreshold = 60.0f;
   /* How long should we allow for hardening to complete before allowing promotion of a candidate */
-  uint64_t StartupHardeningDuration = 20 * 1000; 
+  uint32_t StartupHardeningDuration = 20 * 1000; 
 
   /* How frequently should we test incoming samples to determine if we should add them to our point cloud */
   int SampleFrequency = 5;
@@ -181,13 +181,13 @@ struct MagCalParams {
   /* How long should we try to solve for a calibration to become the best before giving up and trying again. */
   /* We will reset the calibration after this long if there is still no best calibration found */
   bool EnableCandidateCalibrationTimeout = true;
-  uint64_t CandidateCalibrationTimeout = 10 * 60 * 1000;
+  uint32_t CandidateCalibrationTimeout = 10 * 60 * 1000;
   float CandidateCalibrationTimeoutThreshold = 0.6f;
   /* If a candidate has not been promoted for this long, wipe the entire candidate and start fresh. This makes sure */
   /* that we are able to locate a new candidate if the users magnetic environment has a drastic shift that the */
   /* calibrators soft corrections are unable to handle. */
   bool EnableCandidateCalibrationDecay = false;
-  uint64_t CandidateCalibrationDecayTime = 1 * 60 * 60 * 1000;
+  uint32_t CandidateCalibrationDecayTime = 1 * 60 * 60 * 1000;
   int DecayInterval = 8;
   float CandidateHealthAfterDecay = 0.0f;
 
@@ -226,7 +226,7 @@ struct MagCalParams {
 
   /* Throttle running heavy calculations for determining the best calibration for our set of points to this duration */
   /* This helps prevent lag when many new points are coming in */
-  uint64_t ThrottleEllipsoidCalculation = 1 * 1000;
+  uint32_t ThrottleEllipsoidCalculation = 1 * 1000;
 
   /* Used only to report the health of the magnetometer to the server */
   /* The number of VQF yaw mag correction angles to sum together when reporting back the recent correction angle */
@@ -374,8 +374,8 @@ private:
   MagCalibration Candidate;
 
   // run background updates required.
-  uint64_t now = 0;
   VQFState vqfState;
+  uint32_t now = 0;
   void tick() {
     // update shared variables
     now = millis();
@@ -388,7 +388,7 @@ private:
   }
 
   MagStatus status;
-  uint64_t statusLastChangeTS = 0;
+  uint32_t statusLastChangeTS = 0;
   float magCorrectionMultiplier = 0.0f;
   float timeActive = 0;
   void updateStatus() {
@@ -436,16 +436,16 @@ private:
   HealthSampler activeHealth;
   HealthSampler candidateHealth;
 
-  uint64_t lastEllipsoidCreate = 0;
+  uint32_t lastEllipsoidCreate = 0;
 
   bool magIsHealthy = false;
   long magHealthySince = 0;
   bool isSoftIronOkay = false;
   float lastSample[3] = {0.0f, 0.0f, 0.0f};
 
-  uint64_t startTime = 0;
+  uint32_t startTime = 0;
   bool startCalibration = false;
-  uint64_t lastLogTime = 0;
+  uint32_t lastLogTime = 0;
   void logStatus(bool forcePrint = false){
     // wait to collect datapoints
     if (now - startTime > params.StartupCollectionDelay) {
@@ -478,7 +478,7 @@ private:
     *score = 0.0f;
     // sanity check, don't run if we have not created a calibration yet.
     if (M_Bias[0] == 0 && M_Bias[1] == 0 && M_Bias[2] == 0) { return; }
-    
+
     float mag_x = sample[0];
     float mag_y = sample[1];
     float mag_z = sample[2];
@@ -734,8 +734,8 @@ private:
   };
 
   bool hasHardened = false;
-  uint64_t hardenedTimestamp = 0;
-  uint64_t hardenStartTime = 0;
+  uint32_t hardenedTimestamp = 0;
+  uint32_t hardenStartTime = 0;
   bool isHardened() {
     if (hasHardened) return true;
     // wait to "harden" the calibration
@@ -833,8 +833,8 @@ private:
   float totalDisturbedTime = 0;
   long lastHealthyTime = 0;
   bool hasPromotedCandidateCalibration = false;
-  uint64_t lastCandidateCalibrationTimeout = 0;
-  uint64_t lastCandidatePromotion = 0;
+  uint32_t lastCandidateCalibrationTimeout = 0;
+  uint32_t lastCandidatePromotion = 0;
   void provideMagSample(float* sample) {
     // delay to start calibration
     if (!startCalibration) { return; }
