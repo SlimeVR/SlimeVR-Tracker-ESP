@@ -34,8 +34,10 @@
 
 #if PIO_UNIT_TESTING
   #define BENCHMARK_MAG_CALIBRATOR false
+  #define MAGCAL_DEBUG true
 #else
-  #define BENCHMARK_MAG_CALIBRATOR true
+  #define BENCHMARK_MAG_CALIBRATOR false
+  #define MAGCAL_DEBUG false
 #endif
 #if BENCHMARK_MAG_CALIBRATOR
 #include "debugging/Benchmark.h"
@@ -209,8 +211,19 @@ public:
     magCorrectionMultiplier = 1.0f - (1.0f/params.MagStatusCorrectionSamples); // calculate once
   }
 
+  int magMoveSampleAvg = 10;
+  float magMovementMultiplier = 1.0f - (1.0f/magMoveSampleAvg); // calculate once
+  float magAvgMovement = 0.0f;
+
+  int magRefSampleAvg = 20000;
+  float magRefMultiplier = 1.0f - (1.0f/magRefSampleAvg); // calculate once
+  float magAvgRefNorm = 0.0f;
+  float magAvgRefDip = 0.0f;
   void scaleMagSample(float* sample) {
     if (sample[0] == 0 && sample[1] == 0 && sample[2] == 0) { return; }
+#if BENCHMARK_MAG_CALIBRATOR
+    magScaleBM.before();
+#endif
     tick(); // run all background updates required
     provideMagSample(sample);
 
@@ -232,6 +245,12 @@ public:
       scaleAndScore(candidateSample, &candidateScore, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
       candidateHealth.addSample(candidateScore);
     }
+
+    magAvgRefNorm = magRefMultiplier * magAvgRefNorm + vqfState.magNormDip[0];
+    magAvgRefDip = magRefMultiplier * magAvgRefDip + vqfState.magNormDip[1];
+#if BENCHMARK_MAG_CALIBRATOR
+    magScaleBM.after();
+#endif
   }
 
   // Enables/Disables VQF 9D fusion by disabling delta changes.
@@ -259,7 +278,9 @@ public:
 
   void setCalibration(MagCalibration newCalib) { 
     Best = newCalib;
+#if MAGCAL_DEBUG
     emitNewBest();
+#endif
   }
   MagCalibration getCalibration() { return Best; }
 
@@ -279,8 +300,10 @@ public:
     Best.hm = M_hm;
   }
 
+#if MAGCAL_DEBUG
   // debug helpers
   void logCalibration() { logStatus(true); }
+  float getTotalActiveDuration(){ return timeActive; }
   float getTotalHealthDuration(){ return totalHealthyTime; }
   float getTotalDisturbedDuration(){
     float disturbedFor = (now - lastHealthyTime) / 1000.0f;
@@ -289,9 +312,11 @@ public:
   void onNewBest(std::function<void(MagCalibration, long)>&& callback) { newBestCallback = callback; }
   void onNewCandidate(std::function<void(MagCalibration, long)>&& callback) { newCandidateCallback = callback; }
   void onSampleAccept(std::function<void(MagSampleChange)>&& callback) { sampleAcceptCallback = callback; }
+#endif
 
 private:
 #if BENCHMARK_MAG_CALIBRATOR
+  SlimeVR::Debugging::Benchmark magScaleBM{"MagCalibrator.scaleMagSample()"};
   SlimeVR::Debugging::Benchmark magCalibrateBM{"MagCalibrator.provideMagSample()"};
   SlimeVR::Debugging::Benchmark magnetoCalculateBM{"MagCalibrator.runMagneto()"};
 #endif
@@ -339,6 +364,7 @@ private:
     status.duration = (now - statusLastChangeTS) / 1000.0f;
   }
 
+#if MAGCAL_DEBUG
   std::optional<std::function<void(MagCalibration, long)>> newBestCallback;
   void emitNewBest(){ 
     if (newBestCallback) (*newBestCallback)(Best, now); 
@@ -359,6 +385,7 @@ private:
       (*sampleAcceptCallback)(changed);
     }
   }
+#endif
 
   HealthSampler activeHealth;
   HealthSampler candidateHealth;
@@ -387,32 +414,32 @@ private:
       logger.info("Active calibration health: %0.3f (magIsHealthy %d, magHealthyTime: %0.2f), Candidate calibration health: %0.3f", activeHealth.getHealth(), magIsHealthy, (now - magHealthySince) / 1000.0f, candidateHealth.getHealth());
       
       // log current best
-      logger.debug("Best Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Best.M_Bias[0], Best.M_Bias[1], Best.M_Bias[2], Best.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
-      logger.debug("Best Magneto1.4 calibration matrix: (isGoodSoftCal: %d)", isGoodSoftCal(Best.M_Ainv));
-      logger.debug("{");
-      for (int i = 0; i < 3; i++) {
-        logger.debug(
-          "  [%f, %f, %f],",
-          Best.M_Ainv[0][i],
-          Best.M_Ainv[1][i],
-          Best.M_Ainv[2][i]
-        );
-      }
-      logger.debug("}");
+      logger.info("Best Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Best.M_Bias[0], Best.M_Bias[1], Best.M_Bias[2], Best.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
+      // logger.debug("Best Magneto1.4 calibration matrix: (isGoodSoftCal: %d)", isGoodSoftCal(Best.M_Ainv));
+      // logger.debug("{");
+      // for (int i = 0; i < 3; i++) {
+      //   logger.debug(
+      //     "  [%f, %f, %f],",
+      //     Best.M_Ainv[0][i],
+      //     Best.M_Ainv[1][i],
+      //     Best.M_Ainv[2][i]
+      //   );
+      // }
+      // logger.debug("}");
 
       // log current candidate
-      logger.debug("Candidate Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Candidate.M_Bias[0], Candidate.M_Bias[1], Candidate.M_Bias[2], Candidate.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
-      logger.debug("Candidate Magneto1.4 calibration matrix: (isGoodSoftCal: %d)", isGoodSoftCal(Candidate.M_Ainv));
-      logger.debug("{");
-      for (int i = 0; i < 3; i++) {
-        logger.debug(
-          "  [%f, %f, %f],",
-          Candidate.M_Ainv[0][i],
-          Candidate.M_Ainv[1][i],
-          Candidate.M_Ainv[2][i]
-        );
-      }
-      logger.debug("}");
+      logger.info("Candidate Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Candidate.M_Bias[0], Candidate.M_Bias[1], Candidate.M_Bias[2], Candidate.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
+      // logger.debug("Candidate Magneto1.4 calibration matrix: (isGoodSoftCal: %d)", isGoodSoftCal(Candidate.M_Ainv));
+      // logger.debug("{");
+      // for (int i = 0; i < 3; i++) {
+      //   logger.debug(
+      //     "  [%f, %f, %f],",
+      //     Candidate.M_Ainv[0][i],
+      //     Candidate.M_Ainv[1][i],
+      //     Candidate.M_Ainv[2][i]
+      //   );
+      // }
+      // logger.debug("}");
 
       // // log point cloud
       // logger.debug("Point Cloud: {");
@@ -769,15 +796,21 @@ private:
     ) {
       logger.debug("[%d] Promoting Candidate Ellipsoid to Best Ellipsoid! Active Health: %0.3f, Candidate Health: %0.3f", now, activeHealth.getHealth(), candidateHealth.getHealth());
       Best = Candidate;
+#if MAGCAL_DEBUG
       emitNewBest();
+#endif
       // Wipe out part of the point cloud to force reconvergence of calibration
       if (params.EnablePointCleaning) {
         for (int i = 0; i < SAMPLES_TOTAL; i++) {
           if (i % params.CleaningInterval != 0) continue;
+#if MAGCAL_DEBUG
           float oldSample[3] = {points[i].x, points[i].y, points[i].z};
+#endif
           points[i] = {};
+#if MAGCAL_DEBUG
           float newSample[3] = {0.0f, 0.0f, 0.0f};
           emitSampleAccept(newSample, oldSample, i);
+#endif
         }
         recalculateMinDistance();
       }
@@ -857,8 +890,10 @@ private:
         // force log first calibration
         logStatus(true);
       }
+#if MAGCAL_DEBUG
       float oldSample[3] = {0.0f, 0.0f, 0.0f};
       emitSampleAccept(sample, oldSample, emptyIndex);
+#endif
       return;
     }
 
@@ -876,14 +911,21 @@ private:
       if (params.EnablePointCleaning) {
         for (int i = 0; i < SAMPLES_TOTAL; i++) {
           if (i % params.CleaningInterval != 0) continue;
+#if MAGCAL_DEBUG
           float oldSample[3] = {points[i].x, points[i].y, points[i].z};
+#endif
           points[i] = {};
+#if MAGCAL_DEBUG
           float newSample[3] = {0.0f, 0.0f, 0.0f};
           emitSampleAccept(newSample, oldSample, i);
+#endif
         }
       }
       points[worstSample] = {};
       recalculateMinDistance();
+#if BENCHMARK_MAG_CALIBRATOR
+      magCalibrateBM.after();
+#endif
       return;
     }
 
@@ -899,12 +941,25 @@ private:
     if (
       getErrorAmt(score) > params.NewPointsMaxDeviation
       && (isGoodSoftCal(Candidate.M_Ainv))
-    ) { return; }
       && points[worstSample].trust > 0.0f
+    ) { 
+#if BENCHMARK_MAG_CALIBRATOR
+      magCalibrateBM.after();
+#endif
+      return; 
+    }
     // don't accept bad samples in the first place.
-    if (minDistance > averageDistance * params.ForceRemoveDistanceMultiplier && minDistance > params.ForceRemoveMinDistance) { return; }
+    if (minDistance > averageDistance * params.ForceRemoveDistanceMultiplier && minDistance > params.ForceRemoveMinDistance) { 
+#if BENCHMARK_MAG_CALIBRATOR
+      magCalibrateBM.after();
+#endif
+      return; 
+    }
     // if we are force replacing a point, make sure we are accepting a less deviated sample into the array instead of a worse sample
     if (points[worstSample].trust <= 0.0f && (getErrorAmt(score) > params.ForceRemoveDeviation && getErrorAmt(score) > getErrorAmt(points[worstSample].deviation)) && isGoodSoftCal(Candidate.M_Ainv)) {
+#if BENCHMARK_MAG_CALIBRATOR
+      magCalibrateBM.after();
+#endif
       return; 
     }
 
@@ -912,8 +967,10 @@ private:
     if ((weightedTrustScore > points[worstSample].trust || points[worstSample].trust <= 0.0f)) {
       forceReplaceCount = 0;
       logger.debug("[%d] Replacing!! Active health: %0.3f, Candidate health: %0.3f, Weighted Trust: %0.4f, Deviation Score: %0.4f, Raw Distance: %0.2f, New Point: (%0.2f, %0.2f, %0.2f) | Worst index: %d, worst trust: %0.4f, worst dist: %0.2f, worst score: %0.4f, worst Point: (%0.2f, %0.2f, %0.2f) ", now, activeHealth.getHealth(), candidateHealth.getHealth(), weightedTrustScore, score, minDistance, sample[0], sample[1], sample[2], worstSample, points[worstSample].trust, points[worstSample].minDist, points[worstSample].deviation, points[worstSample].x, points[worstSample].y, points[worstSample].z);
+#if MAGCAL_DEBUG
+      float oldSample[3] = {points[worstSample].x, points[worstSample].y, points[worstSample].z};
       float newSample[3] = {sample[0], sample[1], sample[2]};
-
+#endif
       // replace the worst sample
       points[worstSample].x = sample[0];
       points[worstSample].y = sample[1];
@@ -932,7 +989,9 @@ private:
       // update the min distance for all points now that we have accepted a new point and created a new calibration
       onPointUpdate(worstSample);
       recalculateTrustScores();
+#if MAGCAL_DEBUG
       emitSampleAccept(newSample, oldSample, worstSample);
+#endif
     } else {
 #if BENCHMARK_MAG_CALIBRATOR
       magCalibrateBM.after();
@@ -963,7 +1022,9 @@ private:
       )
     );
 
+#if MAGCAL_DEBUG
     emitNewCandidate();
+#endif
     logger.debug("Candidate Calibration created! Active Health: %0.3f, Candidate Health: %0.3f", activeHealth.getHealth(), candidateHealth.getHealth());
   }
 
