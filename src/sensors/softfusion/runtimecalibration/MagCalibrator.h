@@ -84,7 +84,7 @@ struct MagCalibration {
     {0.0f,1.0f,0.0f},
     {0.0f,0.0f,1.0f}
   };
-  double hm = 1;
+  float hm = 1;
 };
 struct MagStatus {
   bool active = false;
@@ -1038,12 +1038,14 @@ private:
       magneto->sample(points[i].x, points[i].y, points[i].z);  
     }
     float M_BAinv[4][3];
-    magneto->current_calibration(M_BAinv, &Candidate.hm);
+    double hmTemp = Candidate.hm;
+    magneto->current_calibration(M_BAinv, &hmTemp);
     delete magneto;
 
     Candidate.M_Bias[0] = M_BAinv[0][0];
     Candidate.M_Bias[1] = M_BAinv[0][1];
     Candidate.M_Bias[2] = M_BAinv[0][2];
+    Candidate.hm = static_cast<float>(hmTemp);
 
     for (int i = 0; i < 3; i++){
       Candidate.M_Ainv[0][i] = M_BAinv[1][i];
