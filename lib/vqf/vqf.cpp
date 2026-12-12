@@ -364,7 +364,6 @@ void VQF::updateMag(const vqf_real_t mag[3])
             state.magDeltaOffset += vqf_real_t(2*M_PI);
         }
     }
-    }
 
     // ensure fast initial convergence
     if (state.kMagInit != vqf_real_t(0.0)) {
