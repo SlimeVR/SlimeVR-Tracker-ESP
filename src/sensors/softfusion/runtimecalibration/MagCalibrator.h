@@ -30,6 +30,7 @@
 
 #include <functional>
 #include <optional>
+#include <memory>
 
 #if PIO_UNIT_TESTING
   #define BENCHMARK_MAG_CALIBRATOR false
@@ -93,6 +94,16 @@ struct MagSampleChange {
   float oldSample[3];
   int index;
   uint64_t timestamp;
+};
+struct MagCalPoint {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+
+  float minDist = 0.0f;
+  float deviation = 0.0f;
+  float trust = 0.0f;
+  int8_t nn = -1;
 };
 
 struct MagCalParams {
@@ -187,7 +198,10 @@ struct MagCalParams {
 
 class MagCalibrator {
 public:
-  MagCalibrator(VQF* vqf) : fusion(vqf) {
+  MagCalibrator(VQF* vqf) 
+    : fusion(vqf), 
+      points(std::make_unique<MagCalPoint[]>(64)) 
+  {
     resetCalibration(); // init
     activeHealth.setHealthWindowSize(params.HealthWindowSize);
     candidateHealth.setHealthWindowSize(params.HealthWindowSize);
@@ -413,13 +427,7 @@ private:
    * Helper functions to accumulate new points and adjust them over time. 
    */
   int improvementSamples = 0;
-  float x_vec[SAMPLES_TOTAL];
-  float y_vec[SAMPLES_TOTAL];
-  float z_vec[SAMPLES_TOTAL];
-
-  float minDist_vec[SAMPLES_TOTAL];
-  float pointDeviation[SAMPLES_TOTAL];
-  float pointTrustScore[SAMPLES_TOTAL];
+  std::unique_ptr<MagCalPoint[]> points;
 
   // scale and calculate score for how fit it is to the ellipsoid skin
   void scaleAndScore(float* sample, float* score, float M_Bias[3], float M_Ainv[3][3], float hm) {
@@ -458,17 +466,17 @@ private:
   void resetCalibration(){
     improvementSamples = 0;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      x_vec[i] = 0;
-      y_vec[i] = 0;
-      z_vec[i] = 0;
-      pointTrustScore[i] = 0;
+      points[i] = {};
     }
     Best = {};
     Candidate = {};
   }
+  inline bool isEmptySlot(int i) const {
+    return points[i].x == 0.0f && points[i].y == 0.0f && points[i].z == 0.0f;
+  }
   int getFirstEmpty(){
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0) {
+      if (isEmptySlot(i)) {
         return i;
       }
     }
@@ -477,7 +485,7 @@ private:
   int countEmpty(){
     int emptyCount = 0;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0) {
+      if (isEmptySlot(i)) {
         emptyCount++;
       }
     }
@@ -489,24 +497,24 @@ private:
   int forceReplaceCount = 0;
   bool isForceReplacing = false;
   int getWorstSample(){
-    float currentBestDist = minDist_vec[0];
+    float currentBestDist = points[0].minDist;
     int bestDistIndex = 0;
-    float currentWorst = pointTrustScore[0];
+    float currentWorst = points[0].trust;
     int worstSample = 0;
-    float worstErrorScore = pointDeviation[0];
+    float worstErrorScore = getErrorAmt(points[0].deviation);
     int worstErrorSample = 0;
 
     for (int i = 1; i < SAMPLES_TOTAL; i++) {
-      if (minDist_vec[i] > currentBestDist) {
-        currentBestDist = minDist_vec[i];
+      if (points[i].minDist > currentBestDist) {
+        currentBestDist = points[i].minDist;
         bestDistIndex = i;
       }
-      if (pointTrustScore[i] < currentWorst) {
-        currentWorst = pointTrustScore[i];
+      if (points[i].trust < currentWorst) {
+        currentWorst = points[i].trust;
         worstSample = i;
       }
-      if (getErrorAmt(pointDeviation[i]) > worstErrorScore) {
-        worstErrorScore = pointDeviation[i];
+      if (getErrorAmt(points[i].deviation) > worstErrorScore) {
+        worstErrorScore = getErrorAmt(points[i].deviation);
         worstErrorSample = i;
       }
     }
@@ -516,16 +524,16 @@ private:
     // verify using the most deviated samples by using a basic average
     if (currentBestDist > params.ForceRemoveMinDistance && currentBestDist > averageDistance * params.ForceRemoveDistanceMultiplier) {
       logger.debug("Force replacing deviated distance: %0.2f (avg: %0.2f), index: %d", currentBestDist, averageDistance, bestDistIndex);
-      pointTrustScore[bestDistIndex] = 0;
+      points[bestDistIndex].trust = 0;
       forceReplaceCount++;
       isForceReplacing = true;
       return bestDistIndex;
     }
     // if there are no isolated samples, next reject samples that deviate from ellipsoid skin.
-    if (getErrorAmt(worstErrorScore) > params.ForceRemoveDeviation && isGoodSoftCal(Candidate.M_Ainv)) {
+    if (worstErrorScore > params.ForceRemoveDeviation && isGoodSoftCal(Candidate.M_Ainv)) {
       logger.debug("Force replacing deviated score: %0.4f, index: %d", worstErrorScore, worstErrorSample);
       // Set the weighted trust score to zero to force replacement of this sample.
-      pointTrustScore[worstErrorSample] = 0;
+      points[worstErrorSample].trust = 0;
       forceReplaceCount++;
       isForceReplacing = true;
       return worstErrorSample;
@@ -535,51 +543,91 @@ private:
     return worstSample;
   }
   // get the minimum distance to any other point
-  float getMinDistance(float* sample, int ignoreIndx = -1) {
-    float minDistance = 1000;
+  float getMinDistance(const float* sample, int ignoreIndx = -1) {
+    float minDistance = INFINITY;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (i == ignoreIndx || (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0)) continue;
-      float dist = calculateDistance(sample[0], x_vec[i], sample[1], y_vec[i], sample[2], z_vec[i]);
-      if (dist < minDistance || minDistance == 1000) {
-        minDistance = dist;
-      }
+      if (i == ignoreIndx || isEmptySlot(i)) continue;
+      float dist = calculateDistance(sample[0], points[i].x, sample[1], points[i].y, sample[2], points[i].z);
+      if (dist < minDistance) minDistance = dist;
     }
     return minDistance;
   }
-  // recalculate the min distance for all points
+  void updatePointMinDist(int idx) {
+    float minDistance = INFINITY;
+    int bestNeighbor = -1;
+    for (int i = 0; i < SAMPLES_TOTAL; i++) {
+      if (i == idx || isEmptySlot(i)) continue;
+      float dist = calculateDistance(points[idx].x, points[i].x, points[idx].y, points[i].y, points[idx].z, points[i].z);
+      if (dist < minDistance) {
+        minDistance = dist;
+        bestNeighbor = i;
+      }
+    }
+    points[idx].minDist = (bestNeighbor == -1) ? 0.0f : minDistance;
+    points[idx].nn = bestNeighbor;
+  }
   float averageDistance = 0.0f;
+  void onPointUpdate(int idx) {
+    updatePointMinDist(idx);
+    float distanceAccumulator = 0;
+    int pointCount = 0;
+    for (int i = 0; i < SAMPLES_TOTAL; i++) {
+      if (isEmptySlot(i)) continue;
+      pointCount++;
+
+      if (i != idx) {
+        if (points[i].nn == idx){
+          // update only the nearest neighbor instead of all points
+          updatePointMinDist(i);
+        } else {
+          // check if we need to update our nearest neighbor and distance
+          float dist = calculateDistance(points[idx].x, points[i].x, points[idx].y, points[i].y, points[idx].z, points[i].z);
+          if (dist < points[i].minDist) {
+            points[i].minDist = dist;
+            points[i].nn = idx;
+          }
+        }
+      }
+      distanceAccumulator += points[i].minDist;
+    }
+    averageDistance = (pointCount > 0) ? distanceAccumulator/pointCount : 0.0f;
+  }
   void recalculateMinDistance() {
     float distanceAccumulator = 0;
+    int pointCount = 0;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0) continue;
-      float sample[3] = {x_vec[i], y_vec[i], z_vec[i]};
-      minDist_vec[i] = getMinDistance(sample, i);
-      distanceAccumulator += minDist_vec[i];
+      if (isEmptySlot(i)) {
+        points[i].nn = -1;
+        points[i].minDist = 0.0f;
+        continue;
+      }
+      updatePointMinDist(i);
+      pointCount++;
+      distanceAccumulator += points[i].minDist;
     }
-    averageDistance = distanceAccumulator/SAMPLES_TOTAL;
+    averageDistance = (pointCount > 0) ? distanceAccumulator/pointCount : 0.0f;
   }
   void recalculateTrustScores() { 
-    recalculateMinDistance();
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      float sample[3] = {x_vec[i], y_vec[i], z_vec[i]};
+      float sample[3] = {points[i].x, points[i].y, points[i].z};
       float score = 0.0f;
       scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
-      pointDeviation[i] = score;
-      pointTrustScore[i] = calculateTrust(minDist_vec[i], score);
+      points[i].deviation = score;
+      points[i].trust = calculateTrust(points[i].minDist, score);
     }
   }
   float getTotalSpread(){
     float spread = 0;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0) continue;
-      spread += minDist_vec[i];
+      if (isEmptySlot(i)) continue;
+      spread += points[i].minDist;
     }
     return spread;
   }
   float getErrorTotal(){
     float totalError = 0;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      totalError += getErrorAmt(pointDeviation[i]);
+      totalError += getErrorAmt(points[i].deviation);
     }
     return totalError;
   }
@@ -726,14 +774,12 @@ private:
       if (params.EnablePointCleaning) {
         for (int i = 0; i < SAMPLES_TOTAL; i++) {
           if (i % params.CleaningInterval != 0) continue;
-          float oldSample[3] = {x_vec[i], y_vec[i], z_vec[i]};
-          x_vec[i] = 0;
-          y_vec[i] = 0;
-          z_vec[i] = 0;
-          pointTrustScore[i] = 0;
+          float oldSample[3] = {points[i].x, points[i].y, points[i].z};
+          points[i] = {};
           float newSample[3] = {0.0f, 0.0f, 0.0f};
           emitSampleAccept(newSample, oldSample, i);
         }
+        recalculateMinDistance();
       }
 
       // Reset or penalize candidate health to make the new candidate prove it's healthy over a new time period.
@@ -798,18 +844,18 @@ private:
     // when building the array require a spread sample.
     if (minDistance < params.MinDistanceFreshPoints && emptyIndex != -1) return;
     if (emptyIndex != -1) {
-      x_vec[emptyIndex] = sample[0];
-      y_vec[emptyIndex] = sample[1];
-      z_vec[emptyIndex] = sample[2];
+      points[emptyIndex].x = sample[0];
+      points[emptyIndex].y = sample[1];
+      points[emptyIndex].z = sample[2];
 
       logger.debug("[%d] Adding new datapoint to initial point cloud: %0.2f, %0.2f, %0.2f (dist: %0.2f) (indexFilled: %d)", now, sample[0], sample[1], sample[2], minDistance, emptyIndex);
 
-      recalculateMinDistance(); // recalculates distance
+      onPointUpdate(emptyIndex); // recalculates distance
       if (countEmpty() == 0) {
         runCalibration(true);
         recalculateTrustScores();
         // force log first calibration
-        logCalibration();
+        logStatus(true);
       }
       float oldSample[3] = {0.0f, 0.0f, 0.0f};
       emitSampleAccept(sample, oldSample, emptyIndex);
@@ -830,19 +876,14 @@ private:
       if (params.EnablePointCleaning) {
         for (int i = 0; i < SAMPLES_TOTAL; i++) {
           if (i % params.CleaningInterval != 0) continue;
-          float oldSample[3] = {x_vec[i], y_vec[i], z_vec[i]};
-          x_vec[i] = 0;
-          y_vec[i] = 0;
-          z_vec[i] = 0;
-          pointTrustScore[i] = 0;
+          float oldSample[3] = {points[i].x, points[i].y, points[i].z};
+          points[i] = {};
           float newSample[3] = {0.0f, 0.0f, 0.0f};
           emitSampleAccept(newSample, oldSample, i);
         }
       }
-      x_vec[worstSample] = 0;
-      y_vec[worstSample] = 0;
-      z_vec[worstSample] = 0;
-      pointTrustScore[worstSample] = 0;
+      points[worstSample] = {};
+      recalculateMinDistance();
       return;
     }
 
@@ -858,27 +899,26 @@ private:
     if (
       getErrorAmt(score) > params.NewPointsMaxDeviation
       && (isGoodSoftCal(Candidate.M_Ainv))
-      && pointTrustScore[worstSample] > 0.0f
     ) { return; }
+      && points[worstSample].trust > 0.0f
     // don't accept bad samples in the first place.
     if (minDistance > averageDistance * params.ForceRemoveDistanceMultiplier && minDistance > params.ForceRemoveMinDistance) { return; }
     // if we are force replacing a point, make sure we are accepting a less deviated sample into the array instead of a worse sample
-    if (pointTrustScore[worstSample] <= 0.0f && (getErrorAmt(score) > params.ForceRemoveDeviation && getErrorAmt(score) > getErrorAmt(pointDeviation[worstSample])) && isGoodSoftCal(Candidate.M_Ainv)) { return; }
+    if (points[worstSample].trust <= 0.0f && (getErrorAmt(score) > params.ForceRemoveDeviation && getErrorAmt(score) > getErrorAmt(points[worstSample].deviation)) && isGoodSoftCal(Candidate.M_Ainv)) {
+      return; 
+    }
 
     // See if it is a better point than an existing one
-    if ((weightedTrustScore > pointTrustScore[worstSample] || pointTrustScore[worstSample] <= 0.0f)) {
+    if ((weightedTrustScore > points[worstSample].trust || points[worstSample].trust <= 0.0f)) {
       forceReplaceCount = 0;
-      logger.debug("[%d] Replacing!! Active health: %0.3f, Candidate health: %0.3f, Weighted Trust: %0.4f, Deviation Score: %0.4f, Raw Distance: %0.2f, New Point: (%0.2f, %0.2f, %0.2f) | Worst index: %d, worst trust: %0.4f, worst dist: %0.2f, worst score: %0.4f, worst Point: (%0.2f, %0.2f, %0.2f) ", now, activeHealth.getHealth(), candidateHealth.getHealth(), weightedTrustScore, score, minDistance, sample[0], sample[1], sample[2], worstSample, pointTrustScore[worstSample], minDist_vec[worstSample], pointDeviation[worstSample], x_vec[worstSample], y_vec[worstSample], z_vec[worstSample]);
-      float oldSample[3] = {x_vec[worstSample], y_vec[worstSample], z_vec[worstSample]}; // for emitSampleAccept
+      logger.debug("[%d] Replacing!! Active health: %0.3f, Candidate health: %0.3f, Weighted Trust: %0.4f, Deviation Score: %0.4f, Raw Distance: %0.2f, New Point: (%0.2f, %0.2f, %0.2f) | Worst index: %d, worst trust: %0.4f, worst dist: %0.2f, worst score: %0.4f, worst Point: (%0.2f, %0.2f, %0.2f) ", now, activeHealth.getHealth(), candidateHealth.getHealth(), weightedTrustScore, score, minDistance, sample[0], sample[1], sample[2], worstSample, points[worstSample].trust, points[worstSample].minDist, points[worstSample].deviation, points[worstSample].x, points[worstSample].y, points[worstSample].z);
       float newSample[3] = {sample[0], sample[1], sample[2]};
 
       // replace the worst sample
-      x_vec[worstSample] = sample[0];
-      y_vec[worstSample] = sample[1];
-      z_vec[worstSample] = sample[2];
+      points[worstSample].x = sample[0];
+      points[worstSample].y = sample[1];
+      points[worstSample].z = sample[2];
       improvementSamples++;
-      // update the min distance for all points now that we have accepted a new point:
-      recalculateTrustScores();
       
       // use magneto
 #if BENCHMARK_MAG_CALIBRATOR
@@ -889,7 +929,9 @@ private:
 #if BENCHMARK_MAG_CALIBRATOR
       magnetoCalculateBM.after();
 #endif
-
+      // update the min distance for all points now that we have accepted a new point and created a new calibration
+      onPointUpdate(worstSample);
+      recalculateTrustScores();
       emitSampleAccept(newSample, oldSample, worstSample);
     } else {
 #if BENCHMARK_MAG_CALIBRATOR
@@ -931,8 +973,8 @@ private:
     // create a new calibration
     MagnetoCalibration* magneto = new MagnetoCalibration();
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0) continue; // skip empty samples
-      magneto->sample(x_vec[i], y_vec[i], z_vec[i]);  
+      if (isEmptySlot(i)) continue; // skip empty samples
+      magneto->sample(points[i].x, points[i].y, points[i].z);  
     }
     float M_BAinv[4][3];
     magneto->current_calibration(M_BAinv, &Candidate.hm);
@@ -949,18 +991,19 @@ private:
     }
   }
 
+  // Kasa's Method for 4 element linear least squares sphere fitting.
   // Utilizes the MotionCal magcal algorithm to perform linear math to identify a radius and offset for the hard-iron calibration
   MotionCal_MagCalibration_t magcaler;
   void run4ElementCalib() {
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      if (x_vec[i] == 0 && y_vec[i] == 0 && z_vec[i] == 0) {
+      if (isEmptySlot(i)) {
         magcaler.valid[i] = 0;
       } else {
         magcaler.valid[i] = 1;
       }
-      magcaler.BpFast[0][i] = x_vec[i];
-      magcaler.BpFast[1][i] = y_vec[i];
-      magcaler.BpFast[2][i] = z_vec[i];
+      magcaler.BpFast[0][i] = points[i].x;
+      magcaler.BpFast[1][i] = points[i].y;
+      magcaler.BpFast[2][i] = points[i].z;
     }
 
     // run solver
