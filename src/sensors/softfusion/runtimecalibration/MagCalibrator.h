@@ -237,6 +237,7 @@ class MagCalibrator {
 public:
   MagCalibrator(VQF* vqf) 
     : fusion(vqf), 
+      vqfState(vqf->getState()), // bind to state once
       points(std::make_unique<MagCalPoint[]>(64)) 
   {
     resetCalibration(); // init
@@ -372,14 +373,13 @@ private:
 
   MagCalibration Best;
   MagCalibration Candidate;
+  const VQFState& vqfState;
 
   // run background updates required.
-  VQFState vqfState;
   uint32_t now = 0;
   void tick() {
     // update shared variables
     now = millis();
-    vqfState = fusion->getState();
 
     // background updates
     magHealthy();
