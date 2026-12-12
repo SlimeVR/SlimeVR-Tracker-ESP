@@ -89,7 +89,8 @@ struct MagCalibration {
     {0.0f,1.0f,0.0f},
     {0.0f,0.0f,1.0f}
   };
-  float hm = 1;
+  float hm = 1.0f;
+  float hmSq = 0.5f / (1.0f * 1.0f); // kept here as an example
 };
 struct MagStatus {
   bool active = false;
@@ -263,7 +264,7 @@ public:
     lastSample[2] = sample[2];
 
     float score = 0.0f;
-    scaleAndScore(sample, &score, Best.M_Bias, Best.M_Ainv, Best.hm);
+    scaleAndScore(sample, &score, Best.M_Bias, Best.M_Ainv, Best.hmSq);
 
     bool updateHealth = true;
     if (params.UseDistMovementForHealth && movementFromLast < params.HealthMovementThreshold) {
@@ -283,6 +284,7 @@ public:
       float candidateScore = 0.0f;
       float candidateSample[3] = {lastSample[0], lastSample[1], lastSample[2]};
       scaleAndScore(candidateSample, &candidateScore, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
+      scaleAndScore(candidateSample, &candidateScore, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
       candidateHealth.addSample(candidateScore);
     }
 
@@ -468,7 +470,7 @@ private:
   std::unique_ptr<MagCalPoint[]> points;
 
   // scale and calculate score for how fit it is to the ellipsoid skin
-  void scaleAndScore(float* sample, float* score, float M_Bias[3], float M_Ainv[3][3], float hm) {
+  void scaleAndScore(float* sample, float* score, float M_Bias[3], float M_Ainv[3][3], float hmSq) {
     *score = 0.0f;
     // sanity check, don't run if we have not created a calibration yet.
     if (M_Bias[0] == 0 && M_Bias[1] == 0 && M_Bias[2] == 0) { return; }
@@ -488,7 +490,7 @@ private:
 
     // float clength = sqrtf(cx * cx + cy * cy + cz * cz);
     float clength = sqrtf(mag_x * mag_x + mag_y * mag_y + mag_z * mag_z);
-    *score = clength / hm;
+    *score = 0.5f + (clength * hmSq);
 
     // // only apply soft iron bias if it is within sane values
     // if (isGoodSoftCal(M_Ainv)) {
@@ -660,7 +662,7 @@ private:
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
       float sample[3] = {points[i].x, points[i].y, points[i].z};
       float score = 0.0f;
-      scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
+      scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
       points[i].deviation = score;
       points[i].trust = calculateTrust(points[i].minDist, score);
     }
@@ -1006,7 +1008,7 @@ private:
     // test how well the new point fits the existing ellipsoid
     float score = 0.0f;
     float testSample[3] = {sample[0], sample[1], sample[2]};
-    scaleAndScore(&testSample[0], &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
+    scaleAndScore(&testSample[0], &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
 
     float weightedTrustScore = calculateTrust(minDistance, score);
 
@@ -1120,6 +1122,8 @@ private:
     Candidate.M_Bias[1] = M_BAinv[0][1];
     Candidate.M_Bias[2] = M_BAinv[0][2];
     Candidate.hm = static_cast<float>(hmTemp);
+    // precalculate the fast sqrt estimate version once to use downstream
+    Candidate.hmSq = 0.5f / (Candidate.hm * Candidate.hm);
 
     for (int i = 0; i < 3; i++){
       Candidate.M_Ainv[0][i] = M_BAinv[1][i];
@@ -1151,6 +1155,8 @@ private:
     Candidate.M_Bias[1] = magcaler.trV[1];
     Candidate.M_Bias[2] = magcaler.trV[2];
     Candidate.hm = magcaler.trB;
+    // precalculate the fast sqrt estimate version once to use downstream
+    Candidate.hmSq = 0.5f / (Candidate.hm * Candidate.hm);
   }
 };
 
