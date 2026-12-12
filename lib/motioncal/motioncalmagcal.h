@@ -205,7 +205,6 @@ static void fUpdateCalibration4INV(MotionCal_MagCalibration_t *MagCal)
 {
   float fBp2;         // fBp[X]^2+fBp[Y]^2+fBp[Z]^2
   float fSumBp4;        // sum of fBp2
-  float fscaling;       // set to FUTPERCOUNT * FMATRIXSCALING
   float fE;         // error function = r^T.r
   float iOffset[3];     // offset to remove large DC hard iron bias in matrix
   int iCount;       // number of measurements counted
@@ -216,9 +215,6 @@ static void fUpdateCalibration4INV(MotionCal_MagCalibration_t *MagCal)
   int iColInd[4];
   int iRowInd[4];
   int iPivot[4];
-
-  // compute fscaling to reduce multiplications later
-  // fscaling = FXOS8700_UTPERCOUNT / DEFAULTB;
 
   // the trial inverse soft iron matrix invW always equals
   // the identity matrix for 4 element calibration
@@ -256,7 +252,6 @@ static void fUpdateCalibration4INV(MotionCal_MagCalibration_t *MagCal)
 
       // store scaled and offset fBp[XYZ] in vecA[0-2] and fBp[XYZ]^2 in vecA[3-5]
       for (k = X; k <= Z; k++) {
-        // MagCal->vecA[k] = (float)((int32_t)MagCal->BpFast[k][j] - (int32_t)iOffset[k]) * fscaling;
         MagCal->vecA[k] = MagCal->BpFast[k][j] - iOffset[k]; // float by default, likely don't need scaling...
         MagCal->vecA[k + 3] = MagCal->vecA[k] * MagCal->vecA[k];
       }
