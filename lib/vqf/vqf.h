@@ -70,7 +70,7 @@ struct VQFParams {
 	 *
 	 * Default value: 9.0 s
 	 */
-	vqf_real_t tauMag = 15.0;
+	vqf_real_t tauMag = 9.0;
 
 #ifndef VQF_NO_MOTION_BIAS_ESTIMATION
 	/**
@@ -221,7 +221,17 @@ struct VQFParams {
 	 *
 	 * Default value: 20.0 s
 	 */
-	vqf_real_t magRefTau = 10.0;
+	vqf_real_t magRefTau = 20.0;
+	/**
+	 * @brief Time constant for the adjustment of the candidate magnetic field reference
+	 * (in seconds).
+	 *
+	 * This adjustment allows the reference estimate to converge to the observed
+	 * undisturbed field.
+	 *
+	 * Default value: 20.0 s
+	 */
+	vqf_real_t magRefCandidateTau = 10.0;
 	/**
 	 * @brief Relative threshold for the magnetic field strength for magnetic
 	 * disturbance detection.
@@ -230,7 +240,7 @@ struct VQFParams {
 	 *
 	 * Default value: 0.1 (10%)
 	 */
-	vqf_real_t magNormTh = 0.1;
+	vqf_real_t magNormTh = 0.10;
 	/**
 	 * @brief Threshold for the magnetic field dip angle for magnetic disturbance
 	 * detection (in degrees).
@@ -249,7 +259,7 @@ struct VQFParams {
 	 *
 	 * Default value: 20.0
 	 */
-	vqf_real_t magNewTime = 15.0;
+	vqf_real_t magNewTime = 5.0;
 	/**
 	 * @brief Duration after which to accept a homogeneous magnetic field for the first
 	 * time (in seconds).
@@ -269,7 +279,7 @@ struct VQFParams {
 	 *
 	 * Default value: 20.0 °/s
 	 */
-	vqf_real_t magNewMinGyr = 10.0;
+	vqf_real_t magNewMinGyr = 5.0;
 	/**
 	 * @brief Minimum duration within thresholds after which to regard the field as
 	 * undisturbed again (in seconds).
@@ -517,6 +527,13 @@ struct VQFState {
 	 */
 	vqf_real_t magCandidateT;
 	/**
+	 * @brief True if we have still not promoted a candidate to be the best during
+	 * this session. Allows for magFirstT to apply even if ref is set on startup.
+	 * This is just in case the mag ref set might be stale and bad and need to be 
+	 * replaced.
+	 */
+	bool magFirstCandidate;
+	/**
 	 * @brief Norm and dip angle of the current magnetometer measurements.
 	 *
 	 * Slightly low-pass filtered, see VQFParams::magCurrentTau.
@@ -613,10 +630,16 @@ struct VQFCoefficients {
 	vqf_real_t restAccLpA[2];
 
 	/**
-	 * @brief Gain of the first-order filter used for to update the magnetic field
-	 * reference and candidate.
+	 * @brief Gain of the first-order filter used for to update the active magnetic
+	 * field reference
 	 */
 	vqf_real_t kMagRef;
+
+	/**
+	 * @brief Gain of the first-order filter used for to update the candidate magnetic 
+	 * field reference
+	 */
+	vqf_real_t kMagRefCandidate;
 	/**
 	 * @brief Numerator coefficients of the low-pass filter for the current magnetic
 	 * norm and dip.

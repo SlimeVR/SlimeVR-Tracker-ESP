@@ -295,11 +295,17 @@ void VQF::updateMag(const vqf_real_t mag[3])
             if (norm(state.restLastGyrLp, 3) >= params.magNewMinGyr*M_PI/180.0) {
                 state.magCandidateT += coeffs.magTs;
             }
-            state.magCandidateNorm += coeffs.kMagRef*(state.magNormDip[0] - state.magCandidateNorm);
-            state.magCandidateDip += coeffs.kMagRef*(state.magNormDip[1] - state.magCandidateDip);
+            state.magCandidateNorm += coeffs.kMagRefCandidate*(state.magNormDip[0] - state.magCandidateNorm);
+            state.magCandidateDip += coeffs.kMagRefCandidate*(state.magNormDip[1] - state.magCandidateDip);
 
-            if (state.magDistDetected && (state.magCandidateT >= params.magNewTime || (
-                    state.magRefNorm == 0.0 && state.magCandidateT >= params.magNewFirstTime))) {
+            if (
+                state.magDistDetected && 
+                (
+                    state.magCandidateT >= params.magNewTime 
+                    || (state.magFirstCandidate && state.magCandidateT >= params.magNewFirstTime)
+                )
+            ) {
+                state.magFirstCandidate = false;
                 state.magRefNorm = state.magCandidateNorm;
                 state.magRefDip = state.magCandidateDip;
                 state.magDistDetected = false;
@@ -331,6 +337,7 @@ void VQF::updateMag(const vqf_real_t mag[3])
                 state.magRejectT += coeffs.magTs;
                 k = 0;
             } else {
+                state.needsMagDeltaOffset = true;
                 k /= params.magRejectionFactor;
             }
         } else {
@@ -342,6 +349,21 @@ void VQF::updateMag(const vqf_real_t mag[3])
     // this mimicks how mag ref disturbances disable updates.
     if (!state.magCalibrationHealthy) {
         k = 0;
+        // require mag to have good calibration to promote vqf candidate
+        state.magCandidateT = 0.0;
+    } else if (state.needsMagDeltaOffset && !state.magDistDetected) {
+        k = 1.0;
+        // if (state.magUndisturbedT >= 1.0) state.needsMagDeltaOffset = false;
+        state.needsMagDeltaOffset = false;
+
+        state.magDeltaOffset += state.lastMagDisAngle;
+        // make sure the mag delta offset angle is in the range [-pi, pi]
+        if (state.magDeltaOffset > vqf_real_t(M_PI)) {
+            state.magDeltaOffset -= vqf_real_t(2*M_PI);
+        } else if (state.magDeltaOffset < vqf_real_t(-M_PI)) {
+            state.magDeltaOffset += vqf_real_t(2*M_PI);
+        }
+    }
     }
 
     // ensure fast initial convergence
@@ -404,7 +426,16 @@ void VQF::getQuat6D(vqf_real_t out[4]) const
 void VQF::getQuat9D(vqf_real_t out[4]) const
 {
     quatMultiply(state.accQuat, state.gyrQuat, out);
-    quatApplyDelta(out, state.delta /*- state.magDeltaOffset*/, out);
+
+    // make sure delta is in the range [-pi, pi]
+    vqf_real_t appliedDelta = state.delta - state.magDeltaOffset;
+    if (appliedDelta > vqf_real_t(M_PI)) {
+        appliedDelta -= vqf_real_t(2*M_PI);
+    } else if (appliedDelta < vqf_real_t(-M_PI)) {
+        appliedDelta += vqf_real_t(2*M_PI);
+    }
+
+    quatApplyDelta(out, appliedDelta, out);
 }
 
 vqf_real_t VQF::getDelta() const
@@ -626,10 +657,11 @@ void VQF::resetState()
     state.magCandidateNorm = -1.0;
     state.magCandidateDip = 0.0;
     state.magCandidateT = 0.0;
+    state.magFirstCandidate = true;
     std::fill(state.magNormDip, state.magNormDip + 2, 0);
     std::fill(state.magNormDipLpState, state.magNormDipLpState + 2*2, NaN);
     state.magCalibrationHealthy = false;
-    state.needsMagDeltaOffset = true;
+    state.needsMagDeltaOffset = false;
     state.magDeltaOffset = 0.0;
 }
 
@@ -915,6 +947,7 @@ void VQF::setup()
     filterCoeffs(params.restFilterTau, coeffs.accTs, coeffs.restAccLpB, coeffs.restAccLpA);
 
     coeffs.kMagRef = gainFromTau(params.magRefTau, coeffs.magTs);
+    coeffs.kMagRefCandidate = gainFromTau(params.magRefCandidateTau, coeffs.magTs);
     if (params.magCurrentTau > 0) {
         filterCoeffs(params.magCurrentTau, coeffs.magTs, coeffs.magNormDipLpB, coeffs.magNormDipLpA);
     } else {
