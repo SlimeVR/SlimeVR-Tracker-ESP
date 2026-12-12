@@ -114,7 +114,11 @@ struct MagCalParams {
   /* How many samples should be considered for the health state */
   int HealthWindowSize = 500;
   /* How much movement is required for a sample to affect the rolling health of active/candidate calibrations */
+  bool UseDistMovementForHealth = false;
   float HealthMovementThreshold = 3.0f;
+  /* Minimum angular velocity needed in order to update health. (in °/s) */
+  bool UseGyrMovementForHealth = true;
+  float HealthMinGyrMovement = 5.0f;
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
   float MagHealthyThreshold = 0.8f;
   /* How long the mag needs to be in a healthy state before it will be used for fusion */
@@ -123,7 +127,7 @@ struct MagCalParams {
   /* How frequently we should log all of the calibration data for debugging */
   int LogDumpFrequency = 15 * 1000;
   /* The delay on startup before points will start to be collected */
-  int StartupCollectionDelay = 120 * 1000;
+  int StartupCollectionDelay = 2 * 60 * 1000;
 
   /* How long until the sphere should be hardened to start rejecting values that deviate */
   int StartupHardenDelay = 10 * 60 * 1000;
@@ -235,9 +239,19 @@ public:
     float score = 0.0f;
     scaleAndScore(sample, &score, Best.M_Bias, Best.M_Ainv, Best.hm);
 
+    bool updateHealth = true;
+    if (params.UseDistMovementForHealth && movementFromLast < params.HealthMovementThreshold) {
+      updateHealth = false;
+    }
+    if (params.UseGyrMovementForHealth && fusion->norm(vqfState.restLastGyrLp, 3) < params.HealthMinGyrMovement*M_PI/180.0) {
+      updateHealth = false;
+    }
+
+    magAvgMovement = magMovementMultiplier * magAvgMovement + movementFromLast;
+    
     // only adjust health when movement is detected (don't improve health for sitting still)
     // consider requiring health to span a percentage of the sphere to calculate full 3d excitation.
-    if (movementFromLast > params.HealthMovementThreshold){
+    if (updateHealth){
       activeHealth.addSample(score);
 
       float candidateScore = 0.0f;
