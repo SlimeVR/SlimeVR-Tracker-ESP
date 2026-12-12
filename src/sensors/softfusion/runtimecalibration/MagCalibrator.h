@@ -377,9 +377,26 @@ private:
 
   // run background updates required.
   uint32_t now = 0;
+  bool scheduledDistanceUpdate = false;
+  int scheduledDistanceUpdatePoint = -1;
+  bool scheduledFullTrustUpdate = false;
   void tick() {
     // update shared variables
     now = millis();
+
+    // run scheduled/deferred updates, these run in between the scheduled SampleFrequency
+    if (scheduledDistanceUpdate) {
+      onPointUpdate(scheduledDistanceUpdatePoint);
+      scheduledDistanceUpdate = false;
+      // If we throttled in runCalibration, just update the single points new trust score
+      if (!scheduledFullTrustUpdate) 
+        recalculateTrustScore(scheduledDistanceUpdatePoint);
+    }
+    // run on the next cycle
+    else if (scheduledFullTrustUpdate) {
+      recalculateTrustScores();
+      scheduledFullTrustUpdate = false;
+    }
 
     // background updates
     magHealthy();
@@ -682,7 +699,7 @@ private:
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
       if (isEmptySlot(i)) {
         points[i].nn = -1;
-        points[i].minDist = 0.0f;
+        points[i].minDist = INFINITY;
         continue;
       }
       updatePointMinDist(i);
@@ -691,13 +708,16 @@ private:
     }
     averageDistance = (pointCount > 0) ? distanceAccumulator/pointCount : 0.0f;
   }
+  void recalculateTrustScore(int i) { 
+    float sample[3] = {points[i].x, points[i].y, points[i].z};
+    float score = 0.0f;
+    scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
+    points[i].deviation = score;
+    points[i].trust = calculateTrust(points[i].minDist, score);
+  }
   void recalculateTrustScores() { 
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      float sample[3] = {points[i].x, points[i].y, points[i].z};
-      float score = 0.0f;
-      scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
-      points[i].deviation = score;
-      points[i].trust = calculateTrust(points[i].minDist, score);
+      recalculateTrustScore(i);
     }
   }
   float getTotalSpread(){
@@ -991,10 +1011,10 @@ private:
 
       if constexpr (MAG_SERIAL_DEBUG) logger.debug("[%lld] Adding new datapoint to initial point cloud: %0.2f, %0.2f, %0.2f (dist: %0.2f) (indexFilled: %d)", now, sample[0], sample[1], sample[2], minDistance, emptyIndex);
 
-      onPointUpdate(emptyIndex); // recalculates distance
+      scheduledDistanceUpdate = true; // onPointUpdate(emptyIndex);
+      scheduledDistanceUpdatePoint = emptyIndex;
       if (countEmpty() == 0) {
         runCalibration(true);
-        recalculateTrustScores();
         // force log first calibration
         logStatus(true);
       }
@@ -1088,15 +1108,11 @@ private:
       // use magneto
 #if BENCHMARK_MAG_CALIBRATOR
       magCalibrateBM.after(); // stop before magneto
-      magnetoCalculateBM.before();
 #endif
       runCalibration();
-#if BENCHMARK_MAG_CALIBRATOR
-      magnetoCalculateBM.after();
-#endif
-      // update the min distance for all points now that we have accepted a new point and created a new calibration
-      onPointUpdate(worstSample);
-      recalculateTrustScores();
+      // schedule an update of the min distance now that we have accepted a new point (and maybe created a new calibration)
+      scheduledDistanceUpdate = true; // onPointUpdate(worstSample);
+      scheduledDistanceUpdatePoint = worstSample;
 #if MAGCAL_DEBUG
       emitSampleAccept(newSample, oldSample, worstSample);
 #endif
@@ -1118,10 +1134,19 @@ private:
     ellipsoidThrottleAttempts = 0;
     lastEllipsoidCreate = now;
 
+#if BENCHMARK_MAG_CALIBRATOR
+    magnetoCalculateBM.before();
+#endif
     // runMagneto();
     run4ElementCalib();
+#if BENCHMARK_MAG_CALIBRATOR
+    magnetoCalculateBM.after();
+#endif
 
-    // lower trust score now that we calibrated a new ellipsoid
+    // schedule/defer some updates to the next cycle(s)
+    scheduledFullTrustUpdate = true; // recalculateTrustScores();
+
+    // lower health trust score now that we calibrated a new ellipsoid
     // This will cause the trust score to go negative if frequent ellipsoid generation is occuring, this is intentional.
     candidateHealth.setHealth(
       std::max(
