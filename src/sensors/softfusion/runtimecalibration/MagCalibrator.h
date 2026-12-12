@@ -37,7 +37,7 @@
   #define MAGCAL_DEBUG true
   constexpr bool MAG_SERIAL_DEBUG = true;
 #else
-  #define BENCHMARK_MAG_CALIBRATOR true
+  #define BENCHMARK_MAG_CALIBRATOR false
   #define MAGCAL_DEBUG false
   constexpr bool MAG_SERIAL_DEBUG = false;
 #endif
@@ -75,10 +75,9 @@ private:
 
   // returns 0-1 based on the sample health (1 being healthy, 0 being very bad)
   float scoreToHealth(float deviationScore) {
-    float errorAmount = fabsf(deviationScore - 1.0f);
-    if (errorAmount > 5) return -1.0f;
-    if (errorAmount * ERROR_SCALER >= 1) return 0.0f;
-    return 1.0f - (errorAmount * ERROR_SCALER);
+    if (deviationScore > 5) return -1.0f;
+    if (deviationScore * ERROR_SCALER >= 1) return 0.0f;
+    return 1.0f - (deviationScore * ERROR_SCALER);
   }
 };
 
@@ -141,7 +140,7 @@ struct MagCalParams {
   /* How frequently we should log all of the calibration data for debugging */
   uint32_t LogDumpFrequency = 15 * 1000;
   /* The delay on startup before points will start to be collected */
-  uint32_t StartupCollectionDelay = 1 * 1000;
+  uint32_t StartupCollectionDelay = 2 * 60 * 1000;
 
   /* How long until the sphere should be hardened to start rejecting values that deviate */
   uint32_t StartupHardenDelay = 10 * 60 * 1000;
@@ -344,6 +343,7 @@ public:
   }
   void setHM(float M_hm) {
     Best.hm = M_hm;
+    Best.hmSq = (M_hm != 0.0f) ? (0.5f / (M_hm * M_hm)) : 0.0f;
   }
 
 #if MAGCAL_DEBUG
@@ -579,11 +579,23 @@ private:
     // verify using the most deviated samples by using a basic average
     float currentBestDist = points[0].minDist;
     int bestDistIndex = 0;
+    float worstErrorScore = points[0].deviation;
+    int worstErrorSample = 0;
+    float currentWorst = points[0].trust;
+    int worstSample = 0;
 
     for (int i = 1; i < SAMPLES_TOTAL; i++) {
       if (points[i].minDist > currentBestDist) {
         currentBestDist = points[i].minDist;
         bestDistIndex = i;
+      }
+      if (points[i].deviation > worstErrorScore) {
+        worstErrorScore = points[i].deviation;
+        worstErrorSample = i;
+      }
+      if (points[i].trust < currentWorst) {
+        currentWorst = points[i].trust;
+        worstSample = i;
       }
     }
     if (currentBestDist > params.ForceRemoveMinDistance && currentBestDist > averageDistance * params.ForceRemoveDistanceMultiplier) {
@@ -595,14 +607,6 @@ private:
     }
 
     // if there are no isolated samples, next reject samples that deviate from ellipsoid skin.
-    float worstErrorScore = points[0].deviation;
-    int worstErrorSample = 0;
-    for (int i = 1; i < SAMPLES_TOTAL; i++) {
-      if (points[i].deviation > worstErrorScore) {
-        worstErrorScore = points[i].deviation;
-        worstErrorSample = i;
-      }
-    }
     if (worstErrorScore > params.ForceRemoveDeviation && isGoodSoftCal(Candidate.M_Ainv)) {
       if constexpr (MAG_SERIAL_DEBUG) logger.debug("Force replacing deviated score: %0.4f, index: %d", worstErrorScore, worstErrorSample);
       // Set the weighted trust score to zero to force replacement of this sample.
@@ -613,40 +617,33 @@ private:
     }
 
     // If all samples are within threshold, then just replace the least spread point.
-    float currentWorst = points[0].trust;
-    int worstSample = 0;
-    for (int i = 1; i < SAMPLES_TOTAL; i++) {
-      if (points[i].trust < currentWorst) {
-        currentWorst = points[i].trust;
-        worstSample = i;
-      }
-    }
     isForceReplacing = false;
     return worstSample;
   }
   // get the minimum distance to any other point
   MagPointDist getMinDistance(const float* sample, int ignoreIndx = -1) {
-    MagPointDist search{};
+    float minDist = INFINITY;
+    int nn = -1;
     for (int i = 0; i < SAMPLES_TOTAL; i++) {
       if (i == ignoreIndx || isEmptySlot(i)) continue;
-      float dist = 0.0f; // float dist = calculateDistance(sample[0], points[i].x, sample[1], points[i].y, sample[2], points[i].z);
-
+      float dist = 0.0f; 
       // split out distance calculation to optimize and prevent unnessecary ops
       float dx = sample[0] - points[i].x;
       dist += (dx*dx);
-      if (dist >= search.minDist) continue;
+      if (dist >= minDist) continue;
 
       float dy = sample[1] - points[i].y;
       dist += (dy*dy);
-      if (dist >= search.minDist) continue;
+      if (dist >= minDist) continue;
 
       float dz = sample[2] - points[i].z;
       dist += (dz*dz);
-      if (dist < search.minDist) {
-        search.minDist = dist;
-        search.nn = i;
+      if (dist < minDist) {
+        minDist = dist;
+        nn = i;
       }
     }
+    MagPointDist search{minDist, nn};
     return search;
   }
   void updatePointMinDist(int idx) {
@@ -670,7 +667,7 @@ private:
           updatePointMinDist(i);
         } else {
           // check if we need to update our nearest neighbor and distance
-          float dist = 0.0f; // float dist = calculateDistance(points[idx].x, points[i].x, points[idx].y, points[i].y, points[idx].z, points[i].z);
+          float dist = 0.0f;
 
           // split out distance calculation to optimize and prevent unnessecary ops
           float dx = points[idx].x - points[i].x;
@@ -743,7 +740,7 @@ private:
       !isGoodSoftCal(Candidate.M_Ainv) 
       && candidateHealth.getHealth() < params.GoodSoftCalTrustThreshold // consider moving to isGoodSoftCal
     ) { return spreadScore; }
-    float deviationNorm = params.DeviationScorePenalty * (deviationScore-1.0f);
+    float deviationNorm = params.DeviationScorePenalty * deviationScore;
     return spreadScore / (1.0f+(deviationNorm*deviationNorm));
   }
   // calculates raw distance between 2 3d points
