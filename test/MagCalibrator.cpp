@@ -25,7 +25,8 @@ void tearDown(void){}
 enum VisualizeType {
   SAMPLE_ACCEPT = 0,
   NEW_CALIBRATION_BEST = 1,
-  NEW_CALIBRATION_CANDIDATE = 2
+  NEW_CALIBRATION_CANDIDATE = 2,
+  MAG_VECTOR = 3
 };
 
 void createCalibration(void) {
@@ -151,7 +152,7 @@ void createCalibration(void) {
   // // vqf.setMagRef(124.2942, 0.9881); //leg
   // vqf.setMagRef(80.3402, 1.0); //chest
 
-  // vqf.setMagRef(44.0129, 0.9725); // real WMM ref
+  //vqf.setMagRef(45.6, 0.9725); // real WMM ref
 
   int linesProcessed = 0;
   int magHealthyAt = 0;
@@ -172,6 +173,7 @@ void createCalibration(void) {
   int sensorType = 0;
   float hmdTime = 0.0f;
   int64_t lastProcessed = 0;
+  int64_t loggedMagRef = 0;
 
   int lastRest = -1;
   int totalTimeRested = 0;
@@ -209,9 +211,36 @@ void createCalibration(void) {
       lastRest = -1;
     }
     if (sensorType == 2) {
+      // xyz[0] = (xyz[0] / 8) * 7.0;
+      // xyz[1] = (xyz[1] / 8) * 7.0;
+      // xyz[2] = (xyz[2] / 8) * 7.0;
       magCalibrator.scaleMagSample(&xyz[0]);
       vqf.updateMag(xyz);
       linesProcessed++;
+
+      if (sensorTime - loggedMagRef > 100) {
+        loggedMagRef = sensorTime;
+        vqf_real_t accGyrQuat[4];
+        vqf.getQuat6D(accGyrQuat);
+        vqf_real_t magEarth[3];
+        vqf.quatRotate(accGyrQuat, xyz, magEarth);
+        VQFState state = vqf.getState();
+        VQFParams params = vqf.getParams();
+
+        std::fprintf(outfile, "%lld,%d,%f,%f,%f,%f,%f,%d,%d,%f,%f,%f,%f,0,0\n",
+          sensorTime,
+          VisualizeType::MAG_VECTOR,
+          magEarth[0], magEarth[1], magEarth[2],
+          fabs(state.magNormDip[0] - state.magRefNorm)/state.magRefNorm, 
+          fabs(state.magNormDip[1] - state.magRefDip)/vqf_real_t(M_PI/180.0),
+          fabs(state.magNormDip[0] - state.magRefNorm) > params.magNormTh*state.magRefNorm,
+          fabs(state.magNormDip[1] - state.magRefDip) > params.magDipTh*vqf_real_t(M_PI/180.0),
+          state.magRefNorm,
+          state.magRefDip,
+          state.magNormDip[0],
+          state.magNormDip[1]
+        );
+      }
     }
 
     // run updates at 100hz
@@ -251,8 +280,10 @@ void createCalibration(void) {
   float totalTimeHealthy = magCalibrator.getTotalHealthDuration()/(60.0f*60.0f);
   float totalTimeDisturbed = magCalibrator.getTotalDisturbedDuration()/(60.0f*60.0f);
   magCalibrator.logCalibration();
-  std::printf("Processed %d samples (~%0.2fhrs) (vqf healthy at: ~%0.2fhrs, ~%0.2fhrs left) (total time vqf healthy: ~%0.2fhrs) (total time vqf disturbed: ~%0.2fhrs)\n", linesProcessed, timePassed, timeVQFHealthyAt, timePassed-timeVQFHealthyAt, totalTimeHealthy, totalTimeDisturbed);
-  std::printf("Processed %d samples (~%0.2fhrs) (mag healthy at: ~%0.2fhrs, ~%0.2fhrs left) (total time mag healthy: ~%0.2fhrs) (total time mag unhealthy: ~%0.2fhrs)\n", linesProcessed, timePassed, timeMagHealthyAt, timePassed-timeMagHealthyAt, timeMagHealthyFor, (timePassed-timeMagHealthyAt)-timeMagHealthyFor);
+  // vqf health duration calculations are just really off/wrong and I can't be bothered to figure it out rn...
+  // std::printf("Processed %d samples (~%0.2fhrs) (vqf healthy at: ~%0.2fhrs, ~%0.2fhrs left) (total time vqf healthy: ~%0.2fhrs) (total time vqf disturbed: ~%0.2fhrs)\n", linesProcessed, timePassed, timeVQFHealthyAt, timePassed-timeVQFHealthyAt, totalTimeHealthy, (timePassed-timeVQFHealthyAt)-totalTimeHealthy);
+  // std::printf("Processed %d samples (~%0.2fhrs) (mag healthy at: ~%0.2fhrs, ~%0.2fhrs left) (total time mag healthy: ~%0.2fhrs) (total time mag unhealthy: ~%0.2fhrs)\n", linesProcessed, timePassed, timeMagHealthyAt, timePassed-timeMagHealthyAt, timeMagHealthyFor, (timePassed-timeMagHealthyAt)-timeMagHealthyFor);
+  std::printf("Processed %d samples (~%0.2fhrs) (mag active at: ~%0.2fhrs, ~%0.2fhrs left) (total time mag active: ~%0.2fhrs) (total time mag inactive: ~%0.2fhrs)\n", linesProcessed, timePassed, timeMagHealthyAt, timePassed-timeMagHealthyAt, timeMagHealthyFor, (timePassed-timeMagHealthyAt)-timeMagHealthyFor);
   std::printf("Total mag correction for run: %0.2f\n", totalMagCorrection);
 
   // if (lastRest != -1) {

@@ -169,8 +169,7 @@ void MagDriver::stopPolling() const {
 	interface.stopPolling();
 }
 
-int log = 0;
-void MagDriver::scaleMagSample(const uint8_t* magSample, float* scaled) {
+void MagDriver::scaleMagSample(const uint8_t* magSample, float* scaled) const {
 #pragma pack(push, 1)
 	struct MagData6Byte {
 		int16_t x;
@@ -199,12 +198,6 @@ void MagDriver::scaleMagSample(const uint8_t* magSample, float* scaled) {
 		scaled[1] = data->y * detectedMag->resolution;
 		scaled[2] = data->z * detectedMag->resolution;
 	}
-
-	if (log % 100 == 0) {
-		logger.trace("Mag Data: %f, %f, %f",scaled[0], scaled[1], scaled[2]);	
-		log = 0;
-	}
-	log++;
 }
 
 const char* MagDriver::getAttachedMagName() const {

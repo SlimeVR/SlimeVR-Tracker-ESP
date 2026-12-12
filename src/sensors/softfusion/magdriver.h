@@ -69,7 +69,7 @@ public:
 	bool init(MagInterface&& interface, bool supports9ByteMags);
 	void startPolling() const;
 	void stopPolling() const;
-	void scaleMagSample(const uint8_t* sample, float* scaled);
+	void scaleMagSample(const uint8_t* sample, float* scaled) const;
 	[[nodiscard]] const char* getAttachedMagName() const;
 
 	[[nodiscard]] bool isMagAttached() const;
