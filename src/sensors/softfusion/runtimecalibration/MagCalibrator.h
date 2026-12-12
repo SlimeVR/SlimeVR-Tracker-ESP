@@ -508,21 +508,22 @@ private:
     mag_y -= M_Bias[1];
     mag_z -= M_Bias[2];
 
-    // apply soft iron
-    float cx = M_Ainv[0][0] * mag_x + M_Ainv[0][1] * mag_y + M_Ainv[0][2] * mag_z;
-    float cy = M_Ainv[1][0] * mag_x + M_Ainv[1][1] * mag_y + M_Ainv[1][2] * mag_z;
-    float cz = M_Ainv[2][0] * mag_x + M_Ainv[2][1] * mag_y + M_Ainv[2][2] * mag_z;
+    // // apply soft iron
+    // float cx = M_Ainv[0][0] * mag_x + M_Ainv[0][1] * mag_y + M_Ainv[0][2] * mag_z;
+    // float cy = M_Ainv[1][0] * mag_x + M_Ainv[1][1] * mag_y + M_Ainv[1][2] * mag_z;
+    // float cz = M_Ainv[2][0] * mag_x + M_Ainv[2][1] * mag_y + M_Ainv[2][2] * mag_z;
 
-    float clength = sqrtf(cx * cx + cy * cy + cz * cz);
+    // float clength = sqrtf(cx * cx + cy * cy + cz * cz);
+    float clength = sqrtf(mag_x * mag_x + mag_y * mag_y + mag_z * mag_z);
     *score = clength / hm;
 
-    // only apply soft iron bias if it is within sane values
-    if (isGoodSoftCal(M_Ainv)) {
-      sample[0] = cx;
-      sample[1] = cy;
-      sample[2] = cz;
-      return;
-    }
+    // // only apply soft iron bias if it is within sane values
+    // if (isGoodSoftCal(M_Ainv)) {
+    //   sample[0] = cx;
+    //   sample[1] = cy;
+    //   sample[2] = cz;
+    //   return;
+    // }
     sample[0] = mag_x;
     sample[1] = mag_y;
     sample[2] = mag_z;
@@ -764,32 +765,36 @@ private:
 
   // experimental sanity check on soft-iron ellipsoid values (https://github.com/ysoldak/magcal/blob/master/magcal.go#L197)
   bool isGoodSoftCal(float M_Ainv[3][3]) {
-    if (!isHardened()) return false;
+    return isHardened();
 
-    // soft iron sanity checks
-    float x = M_Ainv[0][0];
-    float y = M_Ainv[1][1];
-    float z = M_Ainv[2][2];
+    // Disabled for now since we no longer create ellipsoid calibrations.
+    // Consider bringing back if we calibrate soft-iron again at some point, but if we do, make sure to update it once per
+    // sample processing cycle, since it is currently dynamically calculated a ton of times unnessecarily.
 
-    float min = params.GoodSoftCalMajorMinimum;
-    float max = params.GoodSoftCalMajorMaximum;
-    float mmult = params.GoodSoftCalMajorMultiplier;
-    float dmult = params.GoodSoftCalDiagMultiplier;
-    if (x < min || y < min || z < min || x > max || y > max || z > max) {
-      return false;
-    }
-    if (x > y*mmult || x > z*mmult || y > x*mmult || y > z*mmult || z > x*mmult || z > y*mmult) {
-      return false;
-    }
-    // sanity check diagonals
-    float d1 = M_Ainv[0][1] * dmult;
-    float d2 = M_Ainv[0][2] * dmult;
-    float d3 = M_Ainv[1][2] * dmult;
-    if (d1 > x || d1 > y || d1 > z || d2 > x || d2 > y || d2 > z || d3 > x || d3 > y || d3 > z) { 
-      return false; 
-    }
+    // // soft iron sanity checks
+    // float x = M_Ainv[0][0];
+    // float y = M_Ainv[1][1];
+    // float z = M_Ainv[2][2];
 
-    return true;
+    // float min = params.GoodSoftCalMajorMinimum;
+    // float max = params.GoodSoftCalMajorMaximum;
+    // float mmult = params.GoodSoftCalMajorMultiplier;
+    // float dmult = params.GoodSoftCalDiagMultiplier;
+    // if (x < min || y < min || z < min || x > max || y > max || z > max) {
+    //   return false;
+    // }
+    // if (x > y*mmult || x > z*mmult || y > x*mmult || y > z*mmult || z > x*mmult || z > y*mmult) {
+    //   return false;
+    // }
+    // // sanity check diagonals
+    // float d1 = fabsf(M_Ainv[0][1] * dmult);
+    // float d2 = fabsf(M_Ainv[0][2] * dmult);
+    // float d3 = fabsf(M_Ainv[1][2] * dmult);
+    // if (d1 > x || d1 > y || d1 > z || d2 > x || d2 > y || d2 > z || d3 > x || d3 > y || d3 > z) { 
+    //   return false; 
+    // }
+
+    // return true;
   }
 
   bool doCalibrationsMatch() {
