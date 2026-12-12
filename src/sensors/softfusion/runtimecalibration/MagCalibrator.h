@@ -68,13 +68,8 @@ private:
 
   // returns 0-1 based on the sample health (1 being healthy, 0 being very bad)
   float scoreToHealth(float deviationScore) {
-    float errorAmount = 0.0f;
-    if (deviationScore < 1) {
-      errorAmount = 1.0f-deviationScore;
-    } else {
-      errorAmount = deviationScore-1.0f;
-    }
-    if (errorAmount * ERROR_SCALER >= 1) return 0;
+    float errorAmount = fabsf(deviationScore - 1.0f);
+    if (errorAmount * ERROR_SCALER >= 1) return 0.0f;
     return 1.0f - (errorAmount * ERROR_SCALER);
   }
 };
@@ -595,11 +590,7 @@ private:
   }
   // get a scale for the deviation from a point
   float getErrorAmt(float deviation) {
-    if (deviation < 1) {
-      return 1.0f-deviation;
-    } else {
-      return deviation-1.0f;
-    }
+    return fabsf(deviation - 1.0f);
   }
   // calculates raw distance between 2 3d points
   float calculateDistance(float x1, float x2, float y1, float y2, float z1, float z2){
