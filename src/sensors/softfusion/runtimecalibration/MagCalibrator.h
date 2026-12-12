@@ -124,6 +124,10 @@ struct MagCalParams {
   /* How long the mag needs to be in a healthy state before it will be used for fusion */
   int MagHealthyDuration = 15 * 1000;
 
+  // should match value for vqf unhealthy max time, after which corrections are ignored. Disturbances less than this 
+  // get corrected out :3
+  float MagStatusUnhealthyThreshold = 60.0f;
+
   /* How frequently we should log all of the calibration data for debugging */
   int LogDumpFrequency = 15 * 1000;
   /* The delay on startup before points will start to be collected */
@@ -363,9 +367,9 @@ private:
     if (!status.active && magIsHealthy && !fusion->getMagDistDetected()) {
       logger.debug("MagStatus Change SETTING TO ACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
       status.active = true;
-    } else if (status.active && (!magIsHealthy || fusion->getMagDistDetected()) && status.duration > 3) {
       statusLastChangeTS = now;
       logger.debug("[%d] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
+    } else if (status.active && (!magIsHealthy || fusion->getMagDistDetected()) && status.duration > params.MagStatusUnhealthyThreshold) {
       logger.debug("MagStatus Change SETTING TO INACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
       timeActive += status.duration;
       status.active = false;
