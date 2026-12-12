@@ -27,7 +27,7 @@
 #include <array>
 #include <cstdint>
 
-#include "I2CDev.h"
+#include "I2Cdev.h"
 #include "../../../sensorinterface/RegisterInterface.h"
 #include "../magdriver.h"
 #include "callbacks.h"
