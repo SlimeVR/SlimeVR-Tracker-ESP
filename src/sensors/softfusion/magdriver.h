@@ -59,7 +59,7 @@ struct MagDefinition {
 	MagDataWidth dataWidth;
 	uint8_t dataReg;
 
-	std::function<bool(MagInterface& interface)> setup;
+	std::function<bool(MagDefinition& self, MagInterface& interface)> setup;
 
 	float resolution;
 };

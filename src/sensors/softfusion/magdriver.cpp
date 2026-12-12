@@ -39,7 +39,7 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 		.dataReg = 0x01,
 
 		.setup =
-			[](MagInterface& interface) {
+			[](MagDefinition& self, MagInterface& interface) {
 				interface.writeByte(0x0b, 0b10000000); // Soft reset on
 				interface.writeByte(0x0b, 0b00000000);  // Soft reset clear
 				delay(10);
@@ -49,7 +49,7 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 				return true;
 			},
 
-		.resolution = 0.025f,
+		.resolution = 0.025f, // 8 gauss sensitivity (1 gauss (100ut) scaled by 8 = 100ut / 8)
 	},
 	MagDefinition{
 		.name = "IST8306",
@@ -64,7 +64,7 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 		.dataReg = 0x11,
 
 		.setup =
-			[](MagInterface& interface) {
+			[](MagDefinition& self, MagInterface& interface) {
 				interface.writeByte(0x32, 0x01);  // Soft reset
 				delay(50);
 				interface.writeByte(0x30, 0x20);  // Noise suppression: low
@@ -73,7 +73,7 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 				return true;
 			},
 
-		.resolution = 0.3,
+		.resolution = 0.3f,
 	},
 	MagDefinition{
 		.name = "BMM350",
@@ -89,11 +89,13 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 		.dataReg = 0x31, // data starts at 0x31
 
 		.setup =
-			[](MagInterface& interface) {
+			[](MagDefinition& self, MagInterface& interface) {
 				// mirrors Bosch driver
 				// soft reset
 				interface.writeByte(0x7E, 0xB6); // CMD, CMD_SOFTRESET
 				delay(24);
+				// TODO:
+				// read OTP calibration data from chip, save calibration for later use, use `self` ref to store in MagDef
 				interface.writeByte(0x50, 0x80); // OTP_CMD_REG, PWR_OFF_OTP
 				delay(2);
 				// reset mag
@@ -112,8 +114,6 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 				delay(2);
 				interface.writeByte(0x06, 0x01); // PMU_CMD, PMU_CMD_NM (switch back to normal mode)
 				delay(12);
-				// TODO:
-				// read OTP calibration data from chip, save calibration for later use (bmm3_read_otp_word(), bmm3_parse_compensation(), bmm3_update_odr());
 				return true;
 			},
 
@@ -140,7 +140,7 @@ bool MagDriver::init(MagInterface&& interface, bool supports9ByteMags) {
 
 		logger.debug("Found mag %s! Initializing...", mag.name);
 
-		if (!mag.setup(interface)) {
+		if (!mag.setup(mag, interface)) {
 			logger.error("Mag %s failed to initialize!", mag.name);
 			return false;
 		}
