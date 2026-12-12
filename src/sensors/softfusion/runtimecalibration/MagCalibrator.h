@@ -50,6 +50,7 @@ class HealthSampler {
 public:
   void setHealthWindowSize(int size) {
     HEALTH_WINDOW = size;
+    SMOOTHING_FACTOR = 2.0f/(HEALTH_WINDOW+1);
   }
   void setHealth(float newHealth) { health = newHealth; }
   float getHealth() { return health; }
@@ -61,7 +62,7 @@ public:
   }
 private:
   int HEALTH_WINDOW = 500;
-  const float SMOOTHING_FACTOR = 2.0f/(HEALTH_WINDOW+1);
+  float SMOOTHING_FACTOR = 2.0f/(HEALTH_WINDOW+1);
   const float ERROR_SCALER = 1.0f;
   float health = 0.0f;
 
@@ -103,7 +104,7 @@ struct MagCalParams {
   /* The initial health for the Best calibration, higher values speed up the "warmup" of saved calibrations */
   float StartHealth = 0.4f;
   /* How many samples should be considered for the health state */
-  int HealthWindowSize = 100;
+  int HealthWindowSize = 500;
   /* How much movement is required for a sample to affect the rolling health of active/candidate calibrations */
   float HealthMovementThreshold = 3.0f;
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
