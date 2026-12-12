@@ -110,7 +110,7 @@ struct MagCalPoint {
 
 struct MagCalParams {
   /* The initial health for the Best calibration, higher values speed up the "warmup" of saved calibrations */
-  float StartHealth = 0.4f;
+  float StartHealth = 0.7f;
   /* How many samples should be considered for the health state */
   int HealthWindowSize = 500;
   /* How much movement is required for a sample to affect the rolling health of active/candidate calibrations */
@@ -139,7 +139,8 @@ struct MagCalParams {
   int StartupHardenImprovementSamples = 125;
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
   float StartupHealthHardenThreshold = 0.6f;
-  /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
+  /* The mag field threshold for mag to be determined to be healthy, controls when 9D fusion is used */
+  /* This is in uT (microtesla) and is different for various locations around the globe. */
   float StartupHardenRadiusLowerThreshold = 40.0f;
   float StartupHardenRadiusUpperThreshold = 60.0f;
   /* How long should we allow for hardening to complete before allowing promotion of a candidate */
@@ -186,12 +187,12 @@ struct MagCalParams {
   /* How much better should the candidate be required to be than the currently accepted best. Prevents flipping to a new candidate */
   /* when it is just as good as the current best. */
   float CandidateImprovementMinimum = 0.05f;
-  /* After promoting a candidate calibration what should we reset the candidate health to? */
-  bool CandidateHealthResetAfterPromotion = false;
-  float CandidateHealthAfterPromotion = 0.0f;
   /* After promoting a candidate calibration how much should we remove from the candidate health? */
-  bool CandidateApplyPenaltyAfterPromotion = true;
+  bool CandidateApplyPenaltyAfterPromotion = false;
   float CandidateHealthPenaltyAfterPromotion = -0.10f;
+  /* After promoting a candidate calibration what should we reset the candidate health to? */
+  bool CandidateHealthResetAfterPromotion = true;
+  float CandidateHealthAfterPromotion = 0.0f;
   /* How much should the current candidate health be penalized after a new ellipsoid is found. This prevents new ellipsoids from being */
   /* accepted while they are still young and refining. */
   float CandidateNewEllipsoidHealthPenalty = -0.00f;
