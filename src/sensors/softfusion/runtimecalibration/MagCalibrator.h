@@ -59,6 +59,8 @@ public:
   float getHealth() { return health; }
   void addSample(float score) {
     float sampleHealth = scoreToHealth(score);
+    // // Skip bad health samples, they are not indicative of the health of the calibration and are disturbances
+    if (sampleHealth == -1.0f) { return; }
     // simple moving average to keep things lightweight and fast
     float healthDelta = SMOOTHING_FACTOR * (sampleHealth - health);
     health += healthDelta;
@@ -72,6 +74,7 @@ private:
   // returns 0-1 based on the sample health (1 being healthy, 0 being very bad)
   float scoreToHealth(float deviationScore) {
     float errorAmount = fabsf(deviationScore - 1.0f);
+    if (errorAmount > 5) return -1.0f;
     if (errorAmount * ERROR_SCALER >= 1) return 0.0f;
     return 1.0f - (errorAmount * ERROR_SCALER);
   }
