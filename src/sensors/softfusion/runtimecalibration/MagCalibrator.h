@@ -92,7 +92,7 @@ struct MagSampleChange {
   float newSample[3];
   float oldSample[3];
   int index;
-  long timestamp;
+  uint64_t timestamp;
 };
 
 struct MagCalParams {
@@ -226,7 +226,7 @@ public:
     if (activeHealth.getHealth() > params.MagHealthyThreshold) { 
       if (magIsHealthy) { return true; }
       /* TODO: Consider only counting up time when movement is occuring similar to how VQF handles candidate time */
-      if (millis() - magHealthySince > params.MagHealthyDuration) {
+      if (now - magHealthySince > params.MagHealthyDuration) {
         magIsHealthy = true;
         // update the offset when we are healthy again to prevent snapping to new angle
         fusion->setMagCalibrationHealthy(true);
@@ -234,7 +234,7 @@ public:
         return true;
       }
     } else { 
-      magHealthySince = millis(); // set to current time repeatedly until it is healthy (so relative comparisons against current millis are accurate)
+      magHealthySince = now; // zero out
       magIsHealthy = false;
       fusion->setMagCalibrationHealthy(false);
     }
@@ -269,7 +269,7 @@ public:
   void logCalibration() { logStatus(true); }
   float getTotalHealthDuration(){ return totalHealthyTime; }
   float getTotalDisturbedDuration(){
-    float disturbedFor = (millis() - lastHealthyTime) / 1000.0f;
+    float disturbedFor = (now - lastHealthyTime) / 1000.0f;
     return totalDisturbedTime + disturbedFor;
   }
   void onNewBest(std::function<void(MagCalibration, long)>&& callback) { newBestCallback = callback; }
@@ -289,7 +289,14 @@ private:
   MagCalibration Candidate;
 
   // run background updates required.
+  uint64_t now = 0;
+  VQFState vqfState;
   void tick() {
+    // update shared variables
+    now = millis();
+    vqfState = fusion->getState();
+
+    // background updates
     magHealthy();
     updateStatus();
     logStatus();
@@ -303,26 +310,28 @@ private:
     if (!status.active && magIsHealthy && !fusion->getMagDistDetected()) {
       logger.debug("MagStatus Change SETTING TO ACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
       status.active = true;
-      statusLastChangeTS = millis();
     } else if (status.active && (!magIsHealthy || fusion->getMagDistDetected()) && status.duration > 3) {
+      statusLastChangeTS = now;
+      logger.debug("[%d] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
       logger.debug("MagStatus Change SETTING TO INACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
       timeActive += status.duration;
       status.active = false;
-      statusLastChangeTS = millis();
+      statusLastChangeTS = now;
+      logger.debug("[%d] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
     }
 
     // Rolling sum of the last params.MagStatusCorrectionSamples correction rates
-    status.recentCorrection = magCorrectionMultiplier * status.recentCorrection + fusion->getState().lastMagCorrAngularRate;
-    status.duration = (millis() - statusLastChangeTS) / 1000.0f;
+    status.recentCorrection = magCorrectionMultiplier * status.recentCorrection + vqfState.lastMagCorrAngularRate;
+    status.duration = (now - statusLastChangeTS) / 1000.0f;
   }
 
   std::optional<std::function<void(MagCalibration, long)>> newBestCallback;
   void emitNewBest(){ 
-    if (newBestCallback) (*newBestCallback)(Best, millis()); 
+    if (newBestCallback) (*newBestCallback)(Best, now); 
   }
   std::optional<std::function<void(MagCalibration, long)>> newCandidateCallback;
   void emitNewCandidate(){ 
-    if (newCandidateCallback) (*newCandidateCallback)(Candidate, millis()); 
+    if (newCandidateCallback) (*newCandidateCallback)(Candidate, now); 
   }
   std::optional<std::function<void(MagSampleChange)>> sampleAcceptCallback;
   void emitSampleAccept(float newSample[3], float oldSample[3], int index){
@@ -331,7 +340,7 @@ private:
         .newSample = {newSample[0], newSample[1], newSample[2]},
         .oldSample = {oldSample[0], oldSample[1], oldSample[2]},
         .index = index,
-        .timestamp = millis()
+        .timestamp = now
       };
       (*sampleAcceptCallback)(changed);
     }
@@ -351,7 +360,6 @@ private:
   bool startCalibration = false;
   uint64_t lastLogTime = 0;
   void logStatus(bool forcePrint = false){
-    uint64_t now = millis();
     // wait to collect datapoints
     if (now - startTime > params.StartupCollectionDelay) {
       startCalibration = true;
@@ -359,11 +367,10 @@ private:
     // full log 
     if (now - lastLogTime > params.LogDumpFrequency || forcePrint) {
       lastLogTime = now;
-      const VQFState& vqfState = fusion->getState();
-      float disturbedFor = (millis() - lastHealthyTime) / 1000.0f;
-      logger.debug("[%d] VQF: Healthy Duration: %0.2f (current accepted mag field: norm %0.4f, dip %0.4f) Disturbed duration: %0.1f (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f)", millis(), vqfState.magUndisturbedT, vqfState.magRefNorm, vqfState.magRefDip, disturbedFor, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip);
-      logger.debug("MagStatus - active: %d, duration: %0.1f, recentCorrection: %0.1f, avgMovment: %0.1f", status.active, status.duration, status.recentCorrection, magAvgMovement/magMoveSampleAvg);
-      logger.debug("Active calibration health: %0.3f (magIsHealthy %d, magHealthyTime: %0.2f), Candidate calibration health: %0.3f", activeHealth.getHealth(), magIsHealthy, (millis() - magHealthySince) / 1000.0f, candidateHealth.getHealth());
+      float disturbedFor = (now - lastHealthyTime) / 1000.0f;
+      logger.info("[%d] VQF: Healthy Duration: %0.2f (current accepted mag field: norm %0.4f, dip %0.4f) Disturbed duration: %0.1f (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magUndisturbedT, vqfState.magRefNorm, vqfState.magRefDip, disturbedFor, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
+      logger.info("MagStatus - active: %d, duration: %0.1f, recentCorrection: %0.1f, avgMovment: %0.1f", status.active, status.duration, status.recentCorrection, magAvgMovement/magMoveSampleAvg);
+      logger.info("Active calibration health: %0.3f (magIsHealthy %d, magHealthyTime: %0.2f), Candidate calibration health: %0.3f", activeHealth.getHealth(), magIsHealthy, (now - magHealthySince) / 1000.0f, candidateHealth.getHealth());
       
       // log current best
       logger.debug("Best Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Best.M_Bias[0], Best.M_Bias[1], Best.M_Bias[2], Best.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
@@ -602,7 +609,7 @@ private:
   bool isHardened() {
     if (hasHardened) return true;
     // wait to "harden" the calibration
-    bool beforeHardenDelay = millis() - startTime < params.StartupHardenDelay;
+    bool beforeHardenDelay = now - hardenStartTime < params.StartupHardenDelay;
     if (
       beforeHardenDelay
       && improvementSamples < params.StartupHardenImprovementSamples 
@@ -614,7 +621,7 @@ private:
     }
     logger.debug("Hardened Candidate solver! time: %d, samples: %d, health: %0.1f/%0.1f, radius: %0.1f", !beforeHardenDelay, improvementSamples, candidateHealth.getHealth(), params.StartupHealthHardenThreshold, Candidate.hm);
     hasHardened = true;
-    hardenedTimestamp = millis();
+    hardenedTimestamp = now;
     return true;
   }
   // Make sure that we give the calibration a time period after hardening before we "complete" hardening
@@ -623,7 +630,7 @@ private:
   bool hasCompletedHardening = false;
   bool hasHardenedLongEnough() {
     if (hasCompletedHardening) return true;
-    if (millis() - hardenedTimestamp > params.StartupHardeningDuration && isHardened()) {
+    if (now - hardenedTimestamp > params.StartupHardeningDuration && isHardened()) {
       hasCompletedHardening = true;
     }
     return hasCompletedHardening;
@@ -696,8 +703,6 @@ private:
     samplerDelay++;
     if (samplerDelay % params.SampleFrequency != 0) { return; }
     samplerDelay = 0;
-
-    uint64_t now = millis();
     
     // If we have a best calibration, and that best calibration has a good soft calibration, don't get rid of it in favor of a soft
     // calibration that is not a good soft calibration. Don't toss out good for bad.
@@ -739,7 +744,6 @@ private:
     }
 
     // Debug with VQF State.
-    const VQFState& vqfState = fusion->getState();
     if (vqfState.magDistDetected && vqfState.kMagInit != 1) {
       // Log duration that we were healthy!
       if (healthyDuration > 0) {
@@ -848,7 +852,6 @@ private:
     scaleAndScore(&testSample[0], &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
 
     float weightedTrustScore = calculateTrust(minDistance, score);
-    if (now % 10000 == 0 || pointTrustScore[worstSample] <= 0.0f) logger.debug("[%d] Weighted Trust: %0.4f, Deviation Score: %0.4f, Raw Distance: %0.2f | Worst index: %d, worst trust: %0.4f, worst dist: %0.2f, worst score: %0.4f | New Point: (%0.2f, %0.2f, %0.2f)", now, weightedTrustScore, score, minDistance, worstSample, pointTrustScore[worstSample], minDist_vec[worstSample], pointDeviation[worstSample], sample[0], sample[1], sample[2]);
 
     // hard ignore points that deviate from the **best** ellipsoid skin **UNLESS** we are force replacing a bad point
     // make sure there is either a good soft calibration **OR** that the calibration is healthy
@@ -898,13 +901,13 @@ private:
   void runCalibration(bool forceCreate = false) {
     // throttle how frequently the calibration algorithm is run (points are still adjusted)
     // defer until the next good point is found, don't schedule it.
-    if (millis() - lastEllipsoidCreate <= params.ThrottleEllipsoidCalculation && !forceCreate) { 
+    if (now - lastEllipsoidCreate <= params.ThrottleEllipsoidCalculation && !forceCreate) { 
       ellipsoidThrottleAttempts++;
       logger.debug("Throttling Ellipsoid creation! Throttled %d times during this period.", ellipsoidThrottleAttempts);
       return; 
     }
     ellipsoidThrottleAttempts = 0;
-    lastEllipsoidCreate = millis();
+    lastEllipsoidCreate = now;
 
     // runMagneto();
     run4ElementCalib();
