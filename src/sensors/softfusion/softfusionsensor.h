@@ -266,6 +266,7 @@ public:
 				},
 				[&](int16_t sample, float TempTs) {
 					processTempSample(sample, TempTs);
+				},
 				[&](uint8_t* sample, float MagTs) { 
 					processMagSample(sample, MagTs); 
 				},
