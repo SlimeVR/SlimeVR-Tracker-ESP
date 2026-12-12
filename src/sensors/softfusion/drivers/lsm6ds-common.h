@@ -94,6 +94,7 @@ struct LSM6DSOutputHandler {
 	};
 #pragma pack(pop)
 
+	static constexpr size_t MaxReadings = 8;
 	static constexpr size_t FullFifoEntrySize = sizeof(FifoEntryAligned) + 1;
 
 	template <typename Regs>
@@ -118,12 +119,14 @@ struct LSM6DSOutputHandler {
 		}
 
 		bool fifoMagRead = false;
-		std::array<uint8_t, FullFifoEntrySize * 8> read_buffer;  // max 8 readings
+		std::array<uint8_t, FullFifoEntrySize * MaxReadings> read_buffer;
+		 // be careful that this is below RegisterInterface::MaxTransactionLength
 		const auto bytes_to_read = std::min(
 									   static_cast<size_t>(read_buffer.size()),
 									   static_cast<size_t>(fifo_bytes)
 								   )
 								 / FullFifoEntrySize * FullFifoEntrySize;
+
 		m_RegisterInterface
 			.readBytes(Regs::FifoData, bytes_to_read, read_buffer.data());
 		for (auto i = 0u; i < bytes_to_read; i += FullFifoEntrySize) {
