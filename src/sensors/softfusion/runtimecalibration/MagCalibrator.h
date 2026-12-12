@@ -864,6 +864,9 @@ private:
 #endif
         }
         recalculateMinDistance();
+        
+        // Make sure that we don't snap to a new heading when processing the next sample.
+        fusion->setNeedsMagDeltaOffset(true);
       }
 
       // Reset or penalize candidate health to make the new candidate prove it's healthy over a new time period.
