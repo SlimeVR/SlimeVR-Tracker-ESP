@@ -35,9 +35,11 @@
 #if PIO_UNIT_TESTING
   #define BENCHMARK_MAG_CALIBRATOR false
   #define MAGCAL_DEBUG true
+  constexpr bool MAG_SERIAL_DEBUG = true;
 #else
   #define BENCHMARK_MAG_CALIBRATOR false
   #define MAGCAL_DEBUG false
+  constexpr bool MAG_SERIAL_DEBUG = false;
 #endif
 #if BENCHMARK_MAG_CALIBRATOR
 #include "debugging/Benchmark.h"
@@ -385,16 +387,16 @@ private:
   float timeActive = 0;
   void updateStatus() {
     if (!status.active && magIsHealthy && !fusion->getMagDistDetected()) {
-      logger.debug("MagStatus Change SETTING TO ACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("MagStatus Change SETTING TO ACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
       status.active = true;
       statusLastChangeTS = now;
-      logger.debug("[%lld] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("[%lld] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
     } else if (status.active && (!magIsHealthy || fusion->getMagDistDetected()) && status.duration > params.MagStatusUnhealthyThreshold) {
-      logger.debug("MagStatus Change SETTING TO INACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("MagStatus Change SETTING TO INACTIVE | old status: active: %d, duration: %0.1f, recentCorrection: %0.1f", status.active, status.duration, status.recentCorrection);
       timeActive += status.duration;
       status.active = false;
       statusLastChangeTS = now;
-      logger.debug("[%lld] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("[%lld] VQF: (current accepted mag field: norm %0.4f, dip %0.4f) (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magRefNorm, vqfState.magRefDip, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
     }
 
     // Rolling sum of the last params.MagStatusCorrectionSamples correction rates
@@ -444,47 +446,18 @@ private:
       startCalibration = true;
     }
     // full log 
-    if (now - lastLogTime > params.LogDumpFrequency || forcePrint) {
-      lastLogTime = now;
-      float disturbedFor = (now - lastHealthyTime) / 1000.0f;
-      logger.info("[%lld] VQF: Healthy Duration: %0.2f (current accepted mag field: norm %0.4f, dip %0.4f) Disturbed duration: %0.1f (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magUndisturbedT, vqfState.magRefNorm, vqfState.magRefDip, disturbedFor, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
-      logger.info("MagStatus - active: %d, duration: %0.1f, recentCorrection: %0.1f, avgMovment: %0.1f", status.active, status.duration, status.recentCorrection, magAvgMovement/magMoveSampleAvg);
-      logger.info("Active calibration health: %0.3f (magIsHealthy %d, magHealthyTime: %0.2f), Candidate calibration health: %0.3f", activeHealth.getHealth(), magIsHealthy, (now - magHealthySince) / 1000.0f, candidateHealth.getHealth());
-      
-      // log current best
-      logger.info("Best Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Best.M_Bias[0], Best.M_Bias[1], Best.M_Bias[2], Best.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
-      // logger.debug("Best Magneto1.4 calibration matrix: (isGoodSoftCal: %d)", isGoodSoftCal(Best.M_Ainv));
-      // logger.debug("{");
-      // for (int i = 0; i < 3; i++) {
-      //   logger.debug(
-      //     "  [%f, %f, %f],",
-      //     Best.M_Ainv[0][i],
-      //     Best.M_Ainv[1][i],
-      //     Best.M_Ainv[2][i]
-      //   );
-      // }
-      // logger.debug("}");
-
-      // log current candidate
-      logger.info("Candidate Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Candidate.M_Bias[0], Candidate.M_Bias[1], Candidate.M_Bias[2], Candidate.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
-      // logger.debug("Candidate Magneto1.4 calibration matrix: (isGoodSoftCal: %d)", isGoodSoftCal(Candidate.M_Ainv));
-      // logger.debug("{");
-      // for (int i = 0; i < 3; i++) {
-      //   logger.debug(
-      //     "  [%f, %f, %f],",
-      //     Candidate.M_Ainv[0][i],
-      //     Candidate.M_Ainv[1][i],
-      //     Candidate.M_Ainv[2][i]
-      //   );
-      // }
-      // logger.debug("}");
-
-      // // log point cloud
-      // logger.debug("Point Cloud: {");
-      // for (int i = 0; i < SAMPLES_TOTAL; i++) {
-      //   logger.debug("  [%0.4f, %0.4f, %0.4f],       (err: %0.3f)", x_vec[i], y_vec[i], z_vec[i], getErrorAmt(pointDeviation[i]));
-      // }
-      // logger.debug("}");
+    if constexpr (MAG_SERIAL_DEBUG) {
+      if (now - lastLogTime > params.LogDumpFrequency || forcePrint) {
+        lastLogTime = now;
+        float disturbedFor = (now - lastHealthyTime) / 1000.0f;
+        logger.info("[%lld] VQF: Healthy Duration: %0.2f (current accepted mag field: norm %0.4f, dip %0.4f) Disturbed duration: %0.1f (candidate mag field: time %0.2f, norm %0.4f, dip %0.4f), Latest Raw: (norm: %0.2f, dip: %0.2f), Avg Raw: (norm: %0.2f, dip: %0.2f)", now, vqfState.magUndisturbedT, vqfState.magRefNorm, vqfState.magRefDip, disturbedFor, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip, vqfState.magNormDip[0], vqfState.magNormDip[1], magAvgRefNorm/magRefSampleAvg, magAvgRefDip/magRefSampleAvg);
+        logger.info("MagStatus - active: %d, duration: %0.1f, recentCorrection: %0.1f, avgMovment: %0.1f", status.active, status.duration, status.recentCorrection, magAvgMovement/magMoveSampleAvg);
+        logger.info("Active calibration health: %0.3f (magIsHealthy %d, magHealthyTime: %0.2f), Candidate calibration health: %0.3f", activeHealth.getHealth(), magIsHealthy, (now - magHealthySince) / 1000.0f, candidateHealth.getHealth());
+        // log current best
+        logger.info("Best Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Best.M_Bias[0], Best.M_Bias[1], Best.M_Bias[2], Best.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
+        // log current candidate
+        logger.info("Candidate Magneto1.4 calibration: (%0.2f, %0.2f, %0.2f, hm: %0.2f, spread: %0.1f, total error: %0.3f, improvement samples: %d)", Candidate.M_Bias[0], Candidate.M_Bias[1], Candidate.M_Bias[2], Candidate.hm, getTotalSpread(), getErrorTotal(), improvementSamples);
+      }
     }
   }
 
@@ -599,7 +572,7 @@ private:
     // first, sanity check using extreme spread distances, since those are likely to be errors
     // verify using the most deviated samples by using a basic average
     if (currentBestDist > params.ForceRemoveMinDistance && currentBestDist > averageDistance * params.ForceRemoveDistanceMultiplier) {
-      logger.debug("Force replacing deviated distance: %0.2f (avg: %0.2f), index: %d", currentBestDist, averageDistance, bestDistIndex);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("Force replacing deviated distance: %0.2f (avg: %0.2f), index: %d", currentBestDist, averageDistance, bestDistIndex);
       points[bestDistIndex].trust = 0;
       forceReplaceCount++;
       isForceReplacing = true;
@@ -607,7 +580,7 @@ private:
     }
     // if there are no isolated samples, next reject samples that deviate from ellipsoid skin.
     if (worstErrorScore > params.ForceRemoveDeviation && isGoodSoftCal(Candidate.M_Ainv)) {
-      logger.debug("Force replacing deviated score: %0.4f, index: %d", worstErrorScore, worstErrorSample);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("Force replacing deviated score: %0.4f, index: %d", worstErrorScore, worstErrorSample);
       // Set the weighted trust score to zero to force replacement of this sample.
       points[worstErrorSample].trust = 0;
       forceReplaceCount++;
@@ -746,7 +719,7 @@ private:
     ) {
       return false;
     }
-    logger.debug("Hardened Candidate solver! time: %d, samples: %d, health: %0.1f/%0.1f, radius: %0.1f", !beforeHardenDelay, improvementSamples, candidateHealth.getHealth(), params.StartupHealthHardenThreshold, Candidate.hm);
+    if constexpr (MAG_SERIAL_DEBUG) logger.debug("Hardened Candidate solver! time: %d, samples: %d, health: %0.1f/%0.1f, radius: %0.1f", !beforeHardenDelay, improvementSamples, candidateHealth.getHealth(), params.StartupHealthHardenThreshold, Candidate.hm);
     hasHardened = true;
     hardenedTimestamp = now;
     return true;
@@ -855,7 +828,7 @@ private:
     ) {
       hasPromotedCandidateCalibration = true;
       lastCandidatePromotion = now;
-      logger.debug("[%lld] Promoting Candidate Ellipsoid to Best Ellipsoid! Active Health: %0.3f, Candidate Health: %0.3f", now, activeHealth.getHealth(), candidateHealth.getHealth());
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("[%lld] Promoting Candidate Ellipsoid to Best Ellipsoid! Active Health: %0.3f, Candidate Health: %0.3f", now, activeHealth.getHealth(), candidateHealth.getHealth());
       Best = Candidate;
 #if MAGCAL_DEBUG
       emitNewBest();
@@ -887,52 +860,54 @@ private:
     }
 
     // Debug with VQF State.
-    if (vqfState.magDistDetected && vqfState.kMagInit != 1) {
-      // Log duration that we were healthy!
-      if (healthyDuration > 0) {
-        logger.debug("[%lld] VQF: Mag is now disturbed! Was healthy for: %0.2f (current accepted mag field: norm %0.4f, dip: %0.4f)", now, healthyDuration, vqfState.magRefNorm, vqfState.magRefDip);
-        totalHealthyTime += healthyDuration;
-        healthyDuration = 0;
-      }
-      // Consider also tossing out any samples added to the array in the last 0.5 seconds
-      // in case any bad samples have snuck in before VQF could trigger mag disturbance rejections
-
-      // NOTE! Mag disturbance detection DOES NOT handle if a magnet is brought close by but doesn't change the
-      // angle. We /might/ still want some way to detect if the sensor readings spiked out of reasonable ranges.
-      // ignore provided sample
-      // only start ignoring once VQF has been undisturbed a single time
-      if (vqfHasBeenHealthy) {
-        if (now % 10000 == 0) {
-          float disturbedFor = (now - lastHealthyTime) / 1000.0f;
-          logger.debug("[%lld] VQF: Mag is Disturbed! Disturbed duration: %0.1f (new candidate: time %0.2f, norm %0.4f, dip: %0.4f)", now, disturbedFor, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip);
+    if constexpr (MAG_SERIAL_DEBUG) {
+      if (vqfState.magDistDetected && vqfState.kMagInit != 1) {
+        // Log duration that we were healthy!
+        if (healthyDuration > 0) {
+          logger.debug("[%lld] VQF: Mag is now disturbed! Was healthy for: %0.2f (current accepted mag field: norm %0.4f, dip: %0.4f)", now, healthyDuration, vqfState.magRefNorm, vqfState.magRefDip);
+          totalHealthyTime += healthyDuration;
+          healthyDuration = 0;
         }
-        disturbedDuration = vqfState.magRejectT;
+        // Consider also tossing out any samples added to the array in the last 0.5 seconds
+        // in case any bad samples have snuck in before VQF could trigger mag disturbance rejections
 
-        // Don't ignore incoming points by using VQF as the rejector. Good idea in theory, bad in practice. Too many points get
-        // rejected which slows down convergence on good calibrations because VQF does not know the correct mag vector.
-        // // If we have a healthy calibration, then listen to vqf and ignore the sample, otherwise, keep processing
-        // // this filters out momentary disturbances, but allows updating when the disturbance is consistent.
-        // // There is a chance that VQF will report disturbances before we have a good soft-iron calibration, and the
-        // // disturbance reporting can filter out points that we need to add into our point cloud.
-        // if (activeHealth.getHealth() > 0.92) {
-        //   return;
-        // }
+        // NOTE! Mag disturbance detection DOES NOT handle if a magnet is brought close by but doesn't change the
+        // angle. We /might/ still want some way to detect if the sensor readings spiked out of reasonable ranges.
+        // ignore provided sample
+        // only start ignoring once VQF has been undisturbed a single time
+        if (vqfHasBeenHealthy) {
+          if (now % 10000 == 0) {
+            float disturbedFor = (now - lastHealthyTime) / 1000.0f;
+            logger.debug("[%lld] VQF: Mag is Disturbed! Disturbed duration: %0.1f (new candidate: time %0.2f, norm %0.4f, dip: %0.4f)", now, disturbedFor, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip);
+          }
+          disturbedDuration = vqfState.magRejectT;
+
+          // Don't ignore incoming points by using VQF as the rejector. Good idea in theory, bad in practice. Too many points get
+          // rejected which slows down convergence on good calibrations because VQF does not know the correct mag vector.
+          // // If we have a healthy calibration, then listen to vqf and ignore the sample, otherwise, keep processing
+          // // this filters out momentary disturbances, but allows updating when the disturbance is consistent.
+          // // There is a chance that VQF will report disturbances before we have a good soft-iron calibration, and the
+          // // disturbance reporting can filter out points that we need to add into our point cloud.
+          // if (activeHealth.getHealth() > 0.92) {
+          //   return;
+          // }
+        } else {
+          if (now % 10000 == 0) logger.debug("[%lld] VQF: Calibrating for the first time (current candidate: time %0.2f, norm %0.4f, dip: %0.4f)", now, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip);
+        }
       } else {
-        if (now % 10000 == 0) logger.debug("[%lld] VQF: Calibrating for the first time (current candidate: time %0.2f, norm %0.4f, dip: %0.4f)", now, vqfState.magCandidateT, vqfState.magCandidateNorm, vqfState.magCandidateDip);
+        long timeNow = now;
+        if (!vqfHasBeenHealthy) logger.info("[%lld] VQF: Accepted mag heading for first time! Active calibration health: %0.3f, Candidate calibration health: %0.3f, Accepted candidate norm: %0.4f, dip: %0.4f", now, activeHealth.getHealth(), candidateHealth.getHealth(), vqfState.magRefNorm, vqfState.magRefDip);
+        if (disturbedDuration > 0) {
+          float disturbedFor = (timeNow - lastHealthyTime) / 1000.0f;
+          logger.debug("[%lld] VQF: Mag is now healthy again! Was disturbed for: %0.2f (current accepted mag field: norm %0.4f, dip: %0.4f)", now, disturbedFor, vqfState.magRefNorm, vqfState.magRefDip);
+          totalDisturbedTime += disturbedFor;
+          disturbedDuration = 0;
+        }
+        lastHealthyTime = timeNow;
+        vqfHasBeenHealthy = true;
+        if (now % 10000 == 0) logger.debug("[%lld] VQF: Mag is healthy :3! Healthy duration: %0.2f, lastMagDisAngle: %0.2f,  Accepted candidate norm: %0.4f, dip: %0.4f", now, vqfState.magUndisturbedT, vqfState.lastMagDisAngle, vqfState.magRefNorm, vqfState.magRefDip);
+        healthyDuration = vqfState.magUndisturbedT;
       }
-    } else {
-      long timeNow = now;
-      if (!vqfHasBeenHealthy) logger.info("[%lld] VQF: Accepted mag heading for first time! Active calibration health: %0.3f, Candidate calibration health: %0.3f, Accepted candidate norm: %0.4f, dip: %0.4f", now, activeHealth.getHealth(), candidateHealth.getHealth(), vqfState.magRefNorm, vqfState.magRefDip);
-      if (disturbedDuration > 0) {
-        float disturbedFor = (timeNow - lastHealthyTime) / 1000.0f;
-        logger.debug("[%lld] VQF: Mag is now healthy again! Was disturbed for: %0.2f (current accepted mag field: norm %0.4f, dip: %0.4f)", now, disturbedFor, vqfState.magRefNorm, vqfState.magRefDip);
-        totalDisturbedTime += disturbedFor;
-        disturbedDuration = 0;
-      }
-      lastHealthyTime = timeNow;
-      vqfHasBeenHealthy = true;
-      if (now % 10000 == 0) logger.debug("[%lld] VQF: Mag is healthy :3! Healthy duration: %0.2f, lastMagDisAngle: %0.2f,  Accepted candidate norm: %0.4f, dip: %0.4f", now, vqfState.magUndisturbedT, vqfState.lastMagDisAngle, vqfState.magRefNorm, vqfState.magRefDip);
-      healthyDuration = vqfState.magUndisturbedT;
     }
 
     // Reset the candidate calibration if we have never promoted after X amount of time
@@ -942,7 +917,7 @@ private:
       && now - lastCandidateCalibrationTimeout > params.CandidateCalibrationTimeout
       // && candidateHealth.getHealth() < params.CandidateCalibrationTimeoutThreshold
     ) {
-      logger.info("[%lld] Candidate Calibration Timed Out!!! Resetting...", now);
+      if constexpr (MAG_SERIAL_DEBUG) logger.info("[%lld] Candidate Calibration Timed Out!!! Resetting...", now);
       lastCandidateCalibrationTimeout = now;
       resetCandidateCalibration();
     }
@@ -951,7 +926,7 @@ private:
       params.EnableCandidateCalibrationDecay
       && now - lastCandidatePromotion > params.CandidateCalibrationDecayTime
     ) {
-      logger.info("[%lld] Candidate Calibration not promoted in a while!!! Decaying some points...", now);
+      if constexpr (MAG_SERIAL_DEBUG) logger.info("[%lld] Candidate Calibration not promoted in a while!!! Decaying some points...", now);
       lastCandidatePromotion = now; // update to give an offset even though we have not promoted.
 
       for (int i = 0; i < SAMPLES_TOTAL; i++) {
@@ -980,7 +955,7 @@ private:
       points[emptyIndex].y = sample[1];
       points[emptyIndex].z = sample[2];
 
-      logger.debug("[%lld] Adding new datapoint to initial point cloud: %0.2f, %0.2f, %0.2f (dist: %0.2f) (indexFilled: %d)", now, sample[0], sample[1], sample[2], minDistance, emptyIndex);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("[%lld] Adding new datapoint to initial point cloud: %0.2f, %0.2f, %0.2f (dist: %0.2f) (indexFilled: %d)", now, sample[0], sample[1], sample[2], minDistance, emptyIndex);
 
       onPointUpdate(emptyIndex); // recalculates distance
       if (countEmpty() == 0) {
@@ -1004,7 +979,7 @@ private:
 
     // if we are stuck in a bad state, go ahead and wipe out half of the points and specifically the point that is bad.
     if (forceReplaceCount > params.ForceRemoveMaxRetries) {
-      logger.debug("Force replacing stuck in bad state, wiping half of the point cloud to clear bad state...");
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("Force replacing stuck in bad state, wiping half of the point cloud to clear bad state...");
       forceReplaceCount = 0;
       // Wipe out part of the point cloud to force reconvergence
       if (params.EnablePointCleaning) {
@@ -1065,7 +1040,7 @@ private:
     // See if it is a better point than an existing one
     if ((weightedTrustScore > points[worstSample].trust || points[worstSample].trust <= 0.0f)) {
       forceReplaceCount = 0;
-      logger.debug("[%lld] Replacing!! Active health: %0.3f, Candidate health: %0.3f, Weighted Trust: %0.4f, Deviation Score: %0.4f, Raw Distance: %0.2f, New Point: (%0.2f, %0.2f, %0.2f) | Worst index: %d, worst trust: %0.4f, worst dist: %0.2f, worst score: %0.4f, worst Point: (%0.2f, %0.2f, %0.2f) ", now, activeHealth.getHealth(), candidateHealth.getHealth(), weightedTrustScore, score, minDistance, sample[0], sample[1], sample[2], worstSample, points[worstSample].trust, points[worstSample].minDist, points[worstSample].deviation, points[worstSample].x, points[worstSample].y, points[worstSample].z);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("[%lld] Replacing!! Active health: %0.3f, Candidate health: %0.3f, Weighted Trust: %0.4f, Deviation Score: %0.4f, Raw Distance: %0.2f, New Point: (%0.2f, %0.2f, %0.2f) | Worst index: %d, worst trust: %0.4f, worst dist: %0.2f, worst score: %0.4f, worst Point: (%0.2f, %0.2f, %0.2f) ", now, activeHealth.getHealth(), candidateHealth.getHealth(), weightedTrustScore, score, minDistance, sample[0], sample[1], sample[2], worstSample, points[worstSample].trust, points[worstSample].minDist, points[worstSample].deviation, points[worstSample].x, points[worstSample].y, points[worstSample].z);
 #if MAGCAL_DEBUG
       float oldSample[3] = {points[worstSample].x, points[worstSample].y, points[worstSample].z};
       float newSample[3] = {sample[0], sample[1], sample[2]};
@@ -1103,7 +1078,7 @@ private:
     // defer until the next good point is found, don't schedule it.
     if (now - lastEllipsoidCreate <= params.ThrottleEllipsoidCalculation && !forceCreate) { 
       ellipsoidThrottleAttempts++;
-      logger.debug("Throttling Ellipsoid creation! Throttled %d times during this period.", ellipsoidThrottleAttempts);
+      if constexpr (MAG_SERIAL_DEBUG) logger.debug("Throttling Ellipsoid creation! Throttled %d times during this period.", ellipsoidThrottleAttempts);
       return; 
     }
     ellipsoidThrottleAttempts = 0;
@@ -1124,7 +1099,7 @@ private:
 #if MAGCAL_DEBUG
     emitNewCandidate();
 #endif
-    logger.debug("Candidate Calibration created! Active Health: %0.3f, Candidate Health: %0.3f", activeHealth.getHealth(), candidateHealth.getHealth());
+    if constexpr (MAG_SERIAL_DEBUG) logger.debug("Candidate Calibration created! Active Health: %0.3f, Candidate Health: %0.3f", activeHealth.getHealth(), candidateHealth.getHealth());
   }
 
   // the hard iron bias/sphere center
