@@ -75,7 +75,8 @@ private:
 
   // returns 0-1 based on the sample health (1 being healthy, 0 being very bad)
   float scoreToHealth(float deviationScore) {
-    if (deviationScore > 5) return -1.0f;
+    if (deviationScore == 0.0f) return 0.0f; // uninitialized score
+    if (deviationScore > 15) return -1.0f;
     if (deviationScore * ERROR_SCALER >= 1) return 0.0f;
     return 1.0f - (deviationScore * ERROR_SCALER);
   }
@@ -89,7 +90,6 @@ struct MagCalibration {
     {0.0f,0.0f,1.0f}
   };
   float hm = 1.0f;
-  float hmSq = 0.5f / (1.0f * 1.0f); // kept here as an example
 };
 struct MagStatus {
   bool active = false;
@@ -100,7 +100,7 @@ struct MagSampleChange {
   float newSample[3];
   float oldSample[3];
   int index;
-  uint32_t timestamp;
+  uint64_t timestamp;
 };
 struct MagCalPoint {
   float x = 0.0f;
@@ -121,7 +121,7 @@ struct MagCalParams {
   /* The initial health for the Best calibration, higher values speed up the "warmup" of saved calibrations */
   float StartHealth = 0.7f;
   /* How many samples should be considered for the health state */
-  int HealthWindowSize = 500;
+  int HealthWindowSize = 1000;
   /* How much movement is required for a sample to affect the rolling health of active/candidate calibrations */
   bool UseDistMovementForHealth = false;
   float HealthMovementThreshold = 3.0f;
@@ -131,19 +131,19 @@ struct MagCalParams {
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
   float MagHealthyThreshold = 0.8f;
   /* How long the mag needs to be in a healthy state before it will be used for fusion */
-  uint32_t MagHealthyDuration = 15 * 1000;
+  uint64_t MagHealthyDuration = 15 * 1000;
 
   // should match value for vqf unhealthy max time, after which corrections are ignored. Disturbances less than this 
   // get corrected out :3
   float MagStatusUnhealthyThreshold = 60.0f;
 
   /* How frequently we should log all of the calibration data for debugging */
-  uint32_t LogDumpFrequency = 15 * 1000;
+  uint64_t LogDumpFrequency = 15 * 1000;
   /* The delay on startup before points will start to be collected */
-  uint32_t StartupCollectionDelay = 2 * 60 * 1000;
+  uint64_t StartupCollectionDelay = 2 * 60 * 1000;
 
   /* How long until the sphere should be hardened to start rejecting values that deviate */
-  uint32_t StartupHardenDelay = 10 * 60 * 1000;
+  uint64_t StartupHardenDelay = 10 * 60 * 1000;
   /* Number of improvement samples minimum before hardening */
   int StartupHardenImprovementSamples = 125;
   /* The health threshold for mag to be determined to be healthy, controls when 9D fusion is used */
@@ -153,7 +153,7 @@ struct MagCalParams {
   float StartupHardenRadiusLowerThreshold = 40.0f;
   float StartupHardenRadiusUpperThreshold = 60.0f;
   /* How long should we allow for hardening to complete before allowing promotion of a candidate */
-  uint32_t StartupHardeningDuration = 20 * 1000; 
+  uint64_t StartupHardeningDuration = 20 * 1000; 
 
   /* How frequently should we test incoming samples to determine if we should add them to our point cloud */
   int SampleFrequency = 5;
@@ -180,13 +180,13 @@ struct MagCalParams {
   /* How long should we try to solve for a calibration to become the best before giving up and trying again. */
   /* We will reset the calibration after this long if there is still no best calibration found */
   bool EnableCandidateCalibrationTimeout = true;
-  uint32_t CandidateCalibrationTimeout = 10 * 60 * 1000;
+  uint64_t CandidateCalibrationTimeout = 10 * 60 * 1000;
   float CandidateCalibrationTimeoutThreshold = 0.6f;
   /* If a candidate has not been promoted for this long, wipe the entire candidate and start fresh. This makes sure */
   /* that we are able to locate a new candidate if the users magnetic environment has a drastic shift that the */
   /* calibrators soft corrections are unable to handle. */
   bool EnableCandidateCalibrationDecay = false;
-  uint32_t CandidateCalibrationDecayTime = 1 * 60 * 60 * 1000;
+  uint64_t CandidateCalibrationDecayTime = 1 * 60 * 60 * 1000;
   int DecayInterval = 8;
   float CandidateHealthAfterDecay = 0.0f;
 
@@ -225,7 +225,7 @@ struct MagCalParams {
 
   /* Throttle running heavy calculations for determining the best calibration for our set of points to this duration */
   /* This helps prevent lag when many new points are coming in */
-  uint32_t ThrottleEllipsoidCalculation = 1 * 1000;
+  uint64_t ThrottleEllipsoidCalculation = 1 * 1000;
 
   /* Used only to report the health of the magnetometer to the server */
   /* The number of VQF yaw mag correction angles to sum together when reporting back the recent correction angle */
@@ -268,7 +268,7 @@ public:
     lastSample[2] = sample[2];
 
     float score = 0.0f;
-    scaleAndScore(sample, &score, Best.M_Bias, Best.M_Ainv, Best.hmSq);
+    scaleAndScore(sample, &score, Best.M_Bias, Best.M_Ainv, Best.hm);
 
     bool updateHealth = true;
     if (params.UseDistMovementForHealth && movementFromLast < params.HealthMovementThreshold) {
@@ -287,7 +287,7 @@ public:
 
       float candidateScore = 0.0f;
       float candidateSample[3] = {lastSample[0], lastSample[1], lastSample[2]};
-      scaleAndScore(candidateSample, &candidateScore, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
+      scaleAndScore(candidateSample, &candidateScore, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
       candidateHealth.addSample(candidateScore);
     }
 
@@ -343,7 +343,6 @@ public:
   }
   void setHM(float M_hm) {
     Best.hm = M_hm;
-    Best.hmSq = (M_hm != 0.0f) ? (0.5f / (M_hm * M_hm)) : 0.0f;
   }
 
 #if MAGCAL_DEBUG
@@ -376,7 +375,7 @@ private:
   const VQFState& vqfState;
 
   // run background updates required.
-  uint32_t now = 0;
+  uint64_t now = 0;
   bool scheduledDistanceUpdate = false;
   int scheduledDistanceUpdatePoint = -1;
   bool scheduledFullTrustUpdate = false;
@@ -405,7 +404,7 @@ private:
   }
 
   MagStatus status;
-  uint32_t statusLastChangeTS = 0;
+  uint64_t statusLastChangeTS = 0;
   float magCorrectionMultiplier = 0.0f;
   float timeActive = 0;
   void updateStatus() {
@@ -453,16 +452,16 @@ private:
   HealthSampler activeHealth;
   HealthSampler candidateHealth;
 
-  uint32_t lastEllipsoidCreate = 0;
+  uint64_t lastEllipsoidCreate = 0;
 
   bool magIsHealthy = false;
   long magHealthySince = 0;
   bool isSoftIronOkay = false;
   float lastSample[3] = {0.0f, 0.0f, 0.0f};
 
-  uint32_t startTime = 0;
+  uint64_t startTime = 0;
   bool startCalibration = false;
-  uint32_t lastLogTime = 0;
+  uint64_t lastLogTime = 0;
   void logStatus(bool forcePrint = false){
     // wait to collect datapoints
     if (now - startTime > params.StartupCollectionDelay) {
@@ -491,7 +490,7 @@ private:
   std::unique_ptr<MagCalPoint[]> points;
 
   // scale and calculate score for how fit it is to the ellipsoid skin
-  void scaleAndScore(float* sample, float* score, float M_Bias[3], float M_Ainv[3][3], float hmSq) {
+  void scaleAndScore(float* sample, float* score, float M_Bias[3], float M_Ainv[3][3], float hm) {
     *score = 0.0f;
     // sanity check, don't run if we have not created a calibration yet.
     if (M_Bias[0] == 0 && M_Bias[1] == 0 && M_Bias[2] == 0) { return; }
@@ -510,9 +509,8 @@ private:
     // float cz = M_Ainv[2][0] * mag_x + M_Ainv[2][1] * mag_y + M_Ainv[2][2] * mag_z;
 
     // float clength = cx * cx + cy * cy + cz * cz;
-    float clength = mag_x * mag_x + mag_y * mag_y + mag_z * mag_z;
-    float deviation = 0.5f + (clength * hmSq);
-    *score = fabsf(deviation - 1.0f);
+    float clength = sqrtf(mag_x * mag_x + mag_y * mag_y + mag_z * mag_z);
+    *score = fabsf((clength / hm) - 1.0f);
 
     // // only apply soft iron bias if it is within sane values
     // if (isGoodSoftCal(M_Ainv)) {
@@ -623,8 +621,8 @@ private:
   // get the minimum distance to any other point
   MagPointDist getMinDistance(const float* sample, int ignoreIndx = -1) {
     float minDist = INFINITY;
-    int nn = -1;
-    for (int i = 0; i < SAMPLES_TOTAL; i++) {
+    int8_t nn = -1;
+    for (int8_t i = 0; i < SAMPLES_TOTAL; i++) {
       if (i == ignoreIndx || isEmptySlot(i)) continue;
       float dist = 0.0f; 
       // split out distance calculation to optimize and prevent unnessecary ops
@@ -657,7 +655,7 @@ private:
     updatePointMinDist(idx);
     float distanceAccumulator = 0;
     int pointCount = 0;
-    for (int i = 0; i < SAMPLES_TOTAL; i++) {
+    for (int8_t i = 0; i < SAMPLES_TOTAL; i++) {
       if (isEmptySlot(i)) continue;
       pointCount++;
 
@@ -708,7 +706,7 @@ private:
   void recalculateTrustScore(int i) { 
     float sample[3] = {points[i].x, points[i].y, points[i].z};
     float score = 0.0f;
-    scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
+    scaleAndScore(sample, &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
     points[i].deviation = score;
     points[i].trust = calculateTrust(points[i].minDist, score);
   }
@@ -751,8 +749,8 @@ private:
   };
 
   bool hasHardened = false;
-  uint32_t hardenedTimestamp = 0;
-  uint32_t hardenStartTime = 0;
+  uint64_t hardenedTimestamp = 0;
+  uint64_t hardenStartTime = 0;
   bool isHardened() {
     if (hasHardened) return true;
     // wait to "harden" the calibration
@@ -850,8 +848,8 @@ private:
   float totalDisturbedTime = 0;
   long lastHealthyTime = 0;
   bool hasPromotedCandidateCalibration = false;
-  uint32_t lastCandidateCalibrationTimeout = 0;
-  uint32_t lastCandidatePromotion = 0;
+  uint64_t lastCandidateCalibrationTimeout = 0;
+  uint64_t lastCandidatePromotion = 0;
   void provideMagSample(float* sample) {
     // delay to start calibration
     if (!startCalibration) { return; }
@@ -1057,7 +1055,7 @@ private:
     // test how well the new point fits the existing ellipsoid
     float score = 0.0f;
     float testSample[3] = {sample[0], sample[1], sample[2]};
-    scaleAndScore(&testSample[0], &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hmSq);
+    scaleAndScore(&testSample[0], &score, Candidate.M_Bias, Candidate.M_Ainv, Candidate.hm);
 
     float weightedTrustScore = calculateTrust(minDistance, score);
 
@@ -1176,8 +1174,6 @@ private:
     Candidate.M_Bias[1] = M_BAinv[0][1];
     Candidate.M_Bias[2] = M_BAinv[0][2];
     Candidate.hm = static_cast<float>(hmTemp);
-    // precalculate the fast sqrt estimate version once to use downstream
-    Candidate.hmSq = 0.5f / (Candidate.hm * Candidate.hm);
 
     for (int i = 0; i < 3; i++){
       Candidate.M_Ainv[0][i] = M_BAinv[1][i];
@@ -1209,8 +1205,6 @@ private:
     Candidate.M_Bias[1] = magcaler.trV[1];
     Candidate.M_Bias[2] = magcaler.trV[2];
     Candidate.hm = magcaler.trB;
-    // precalculate the fast sqrt estimate version once to use downstream
-    Candidate.hmSq = 0.5f / (Candidate.hm * Candidate.hm);
   }
 };
 
