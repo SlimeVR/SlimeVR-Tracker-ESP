@@ -21,7 +21,7 @@
   THE SOFTWARE.
 */
 
-#include "I2CDev.h"
+#include "I2Cdev.h"
 #include "lsm6dsv.h"
 
 namespace SlimeVR::Sensors::SoftFusion::Drivers {
