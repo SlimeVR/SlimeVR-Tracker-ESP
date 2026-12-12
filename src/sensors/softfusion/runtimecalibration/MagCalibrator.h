@@ -148,17 +148,17 @@ struct MagCalParams {
   /* How frequently should we test incoming samples to determine if we should add them to our point cloud */
   int SampleFrequency = 5;
   /* The miniumum distance allowed when collecting new points to fill empty slots in our point cloud */
-  float MinDistanceFreshPoints = 5;
+  float MinDistanceFreshPoints = 5.0f;
   /* How much should we penalize deviation from the ellipsoid skin when creating a weighted trust score for an incoming point */
   float DeviationScorePenalty = 1.0f / 0.05f; // a deviation of 0.1 will halve the spread score as a penalty
   /* The max deviation allowed before points are required to be thrown out to prevent bad calibrations */
-  float NewPointsMaxDeviation = 0.3;
+  float NewPointsMaxDeviation = 0.3f;
   /* How much deviation is allowed in our point cloud from the ellipsoid before we should force remove it */
-  float ForceRemoveDeviation = 0.15;
+  float ForceRemoveDeviation = 0.15f;
   /* The minimum distance allowed when force removing the most deviated point during worst sample selection */
   int ForceRemoveMinDistance = 100;
   /* How much deviation from the average distance is allowed before force removing a point for deviated distance */
-  float ForceRemoveDistanceMultiplier = 5;
+  float ForceRemoveDistanceMultiplier = 5.0f;
   /* How many times should we try to find a better point when forcing a point to be removed before attempting to */
   /* clean the bad point cloud by wiping a portion of the point cloud and wipe the bad point */
   /* This often happens when the mag is disturbed by a nearby magnet like a controller or other trackers strap */
@@ -184,15 +184,15 @@ struct MagCalParams {
   /* The frequency that points will be removed after candidate promotion. This clears out part of the array */
   /* to force reconvergence, allowing a chance for possible bad datapoints to be removed. */
   bool EnablePointCleaning = true;
-  int CleaningInterval = 16; 
+  int CleaningInterval = 16;
 
   /* Soft Calibration Requirements to be deemed healthy. Stops unhealthy ellipsoids from "locking in" too early. */
   /* Once a soft calibration is determined to be healthy we start restricting new point deviation from surface. */
   /* Also prevents the soft calibration from being a very distorted ellipsoid */
-  float GoodSoftCalMajorMinimum = 0.5;
-  float GoodSoftCalMajorMaximum = 3;
-  float GoodSoftCalMajorMultiplier = 2;
-  float GoodSoftCalDiagMultiplier = 5;
+  float GoodSoftCalMajorMinimum = 0.5f;
+  float GoodSoftCalMajorMaximum = 3.0f;
+  float GoodSoftCalMajorMultiplier = 2.0f;
+  float GoodSoftCalDiagMultiplier = 5.0f;
   /* The alternate threshold for determining soft-calibration health using ellipsoid health. Used in case the softcal thresholds fail */
   /* but we still want to trust the ellipsoid to get rid of deviations */
   float GoodSoftCalTrustThreshold = 0.7f;
