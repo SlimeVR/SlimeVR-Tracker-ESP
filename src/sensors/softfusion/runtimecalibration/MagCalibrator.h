@@ -147,8 +147,12 @@ struct MagCalParams {
 
   /* How frequently should we test incoming samples to determine if we should add them to our point cloud */
   int SampleFrequency = 5;
-  /* The miniumum distance allowed when collecting new points to fill empty slots in our point cloud */
+  /* The miniumum distance required when collecting new points to fill empty slots in our point cloud */
+  bool UseDistanceFreshPoints = true;
   float MinDistanceFreshPoints = 5.0f;
+  /* Minimum angular velocity required when collecting new points to fill empty slots in our point cloud. (in °/s) */
+  bool UseGyrFreshPoints = false;
+  float MinGyrFreshPoints = 15.0f;
   /* How much should we penalize deviation from the ellipsoid skin when creating a weighted trust score for an incoming point */
   float DeviationScorePenalty = 1.0f / 0.05f; // a deviation of 0.1 will halve the spread score as a penalty
   /* The max deviation allowed before points are required to be thrown out to prevent bad calibrations */
@@ -893,7 +897,8 @@ private:
     int emptyIndex = getFirstEmpty();
     float minDistance = getMinDistance(sample);
     // when building the array require a spread sample.
-    if (minDistance < params.MinDistanceFreshPoints && emptyIndex != -1) return;
+    if (minDistance < params.MinDistanceFreshPoints && emptyIndex != -1 && params.UseDistanceFreshPoints) return;
+    if (fusion->norm(vqfState.restLastGyrLp, 3) < params.MinGyrFreshPoints*M_PI/180.0 && emptyIndex != -1 && params.UseGyrFreshPoints) return;
     if (emptyIndex != -1) {
       points[emptyIndex].x = sample[0];
       points[emptyIndex].y = sample[1];
